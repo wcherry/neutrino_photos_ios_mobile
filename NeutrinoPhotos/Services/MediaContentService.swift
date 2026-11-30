@@ -119,21 +119,11 @@ final class MediaContentService: ObservableObject {
     /// and the memory-bounded one exists for exactly the files that need it.
     nonisolated static let streamingThreshold: Int64 = 32 << 20
 
-    /// Above this, the content is written as a **chunked** secretstream rather than a single push.
-    ///
-    /// Higher than ``streamingThreshold`` on purpose, and the gap matters. A chunked file is not
-    /// readable by today's web client (see ``MediaCrypto``), so this is the size at which a file
-    /// stops being something anybody would open in a browser and starts being something no phone
-    /// can hold in memory to decrypt. Every photograph lands below it and stays interoperable;
-    /// videos land above it and stay openable.
-    nonisolated static let chunkingThreshold: Int64 = 64 << 20
-
-    /// The thresholds this instance actually uses. Injectable so a test can exercise the streaming
-    /// paths against a kilobyte rather than by allocating sixty-four megabytes to prove a branch is
+    /// The threshold this instance actually uses. Injectable so a test can exercise the streaming
+    /// paths against a kilobyte rather than by allocating thirty-two megabytes to prove a branch is
     /// taken — the code under test is identical either way, and a test that costs a gigabyte of
     /// simulator memory is a test somebody eventually deletes.
     private let streamingThreshold: Int64
-    private let chunkingThreshold: Int64
 
     // MARK: - Dependencies
 
@@ -189,15 +179,13 @@ final class MediaContentService: ObservableObject {
          drive: PhotosDriveService? = nil,
          originals: DiskCache = .originals(),
          thumbnails: ThumbnailCache = ThumbnailCache(),
-         streamingThreshold: Int64 = MediaContentService.streamingThreshold,
-         chunkingThreshold: Int64 = MediaContentService.chunkingThreshold) {
+         streamingThreshold: Int64 = MediaContentService.streamingThreshold) {
         self.api = api
         self.store = store
         self.drive = drive
         self.originals = originals
         self.thumbnails = thumbnails
         self.streamingThreshold = streamingThreshold
-        self.chunkingThreshold = chunkingThreshold
     }
 
     // MARK: - Reading
@@ -387,8 +375,8 @@ final class MediaContentService: ObservableObject {
             return ciphertext
         }
         let dek = try unsealDEK(sealedDEK.sealed, keyVersion: sealedDEK.keyVersion, fileID: fileID)
-        // One push covering the whole file — what this app writes below `chunkingThreshold` and
-        // what the web client writes always.
+        // Any shape a body is stored in — NEB1, what every client writes now, or the single push
+        // and Photos-chunked shapes written before it — through the shared reader.
         return try await Self.offMain { Data(try MediaCrypto.decrypt(ciphertext, dek: dek)) }
     }
 
@@ -419,7 +407,8 @@ final class MediaContentService: ObservableObject {
         // rather than after encrypting it.
         let keyVersion = try await sealingVersion()
         let dek = MediaCrypto.newDEK()
-        let ciphertext = try await Self.offMain { try MediaCrypto.encrypt(Bytes(data), dek: dek) }
+        // NEB1, as every client writes a file body (neutrino#318, spec §4.3).
+        let ciphertext = try await Self.offMain { try DriveFileCrypto.encryptNEB1(data, dek: dek) }
         let encryptedMetadata = try MediaCrypto.encryptMetadata(name: fileName, mimeType: mimeType,
                                                                 dek: dek)
         let sealedFileKey = try sealDEK(dek, keyVersion: keyVersion)
@@ -472,21 +461,16 @@ final class MediaContentService: ObservableObject {
         }
 
         let dek = MediaCrypto.newDEK()
-        let shouldChunk = size > chunkingThreshold
-        let chunkSize: Int? = try await Self.offMain {
-            guard shouldChunk else {
-                // Small enough to stay in the format the web client reads. Still written to a file,
-                // so the transport is the same one either way.
-                let plaintext = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-                try MediaCrypto.encrypt(Bytes(plaintext), dek: dek)
-                    .write(to: ciphertextURL, options: .atomic)
-                return nil
-            }
-            return try MediaCrypto.encryptStream(from: fileURL, to: ciphertextURL, dek: dek)
+        // NEB1 at every size (neutrino#318): file to file, one chunk at a time, and readable by every
+        // client. This used to write a single push below 64 MiB and the Photos-chunked shape above
+        // it, whose framing had to ride in the metadata as `chunkSize`; NEB1 carries its own, so
+        // the metadata is `{ name, mimeType }` like every other client's.
+        _ = try await Self.offMain {
+            try DriveFileCrypto.encryptNEB1(from: fileURL, to: ciphertextURL, dek: dek)
         }
 
         let encryptedMetadata = try MediaCrypto.encryptMetadata(name: fileName, mimeType: mimeType,
-                                                                chunkSize: chunkSize, dek: dek)
+                                                                dek: dek)
         let sealedFileKey = try sealDEK(dek, keyVersion: keyVersion)
 
         var form = MultipartFormBody()
@@ -501,7 +485,7 @@ final class MediaContentService: ObservableObject {
                                             contentType: form.contentType, bodyFile: bodyURL,
                                             onProgress: onProgress)
         let fileID = try await finishUpload(response: response, sealedFileKey: sealedFileKey)
-        logger.debug("streamed upload succeeded: id=\(fileID, privacy: .public) (\(size) bytes, chunked=\(chunkSize != nil))")
+        logger.debug("streamed upload succeeded: id=\(fileID, privacy: .public) (\(size) bytes, NEB1)")
         return fileID
     }
 

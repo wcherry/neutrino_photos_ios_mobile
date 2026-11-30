@@ -19,7 +19,13 @@ import NeutrinoCrypto
 /// format the web client writes in `e2e-crypto/src/crypto.ts`, which is what makes a photograph
 /// uploaded here openable there.
 ///
-/// ## Why the chunk size has to travel with the file
+/// **No upload writes this shape any more.** Every file body goes up as NEB1 through
+/// `DriveFileCrypto.encryptNEB1` (neutrino#318, spec §3.6 and §4.3), which carries its own framing
+/// and which every client reads. What follows describes the legacy shape this app wrote before, which
+/// every reader still opens; ``encryptStream(from:to:dek:chunkSize:)`` survives only so the tests can
+/// make bodies in it.
+///
+/// ## Why the chunk size had to travel with the file
 ///
 /// It cannot be inferred. A reader handed `[header][A][B]` has no way to tell it apart from a single
 /// push of `A‖B`'s length, and guessing wrong fails authentication rather than reading short — so
@@ -118,7 +124,9 @@ enum MediaCrypto {
 
     // MARK: - Streaming
 
-    /// Encrypts a file into another file, holding one chunk at a time.
+    /// Encrypts a file into another file in the legacy Photos-chunked shape, holding one chunk at a
+    /// time. **Not for uploads** — those are NEB1 (`DriveFileCrypto.encryptNEB1`); this makes the
+    /// legacy bodies the tests prove every reader still opens.
     ///
     /// - Returns: the chunk size the file was written with, to be recorded in its encrypted metadata
     ///   — a caller that drops it has written a file nothing can read back.

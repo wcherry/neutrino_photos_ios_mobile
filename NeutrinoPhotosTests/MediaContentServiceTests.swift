@@ -1,6 +1,7 @@
 import CryptoKit
 import Sodium
 import XCTest
+import NeutrinoCrypto
 @testable import NeutrinoPhotos
 
 // MARK: - MediaContentServiceTests
@@ -54,15 +55,13 @@ final class MediaContentServiceTests: XCTestCase {
         super.tearDown()
     }
 
-    /// A service with the streaming thresholds lowered, so the large-file paths can be exercised
-    /// against a few kilobytes rather than by allocating sixty-four megabytes.
-    private func makeStreamingService(streamingThreshold: Int64 = 1024,
-                                      chunkingThreshold: Int64 = 1024) -> MediaContentService {
+    /// A service with the streaming threshold lowered, so the large-file paths can be exercised
+    /// against a few kilobytes rather than by allocating thirty-two megabytes.
+    private func makeStreamingService(streamingThreshold: Int64 = 1024) -> MediaContentService {
         MediaContentService(api: APIClient(session: MockURLProtocol.makeSession()),
                             store: store, drive: nil, originals: originals,
                             thumbnails: ThumbnailCache(disk: originals),
-                            streamingThreshold: streamingThreshold,
-                            chunkingThreshold: chunkingThreshold)
+                            streamingThreshold: streamingThreshold)
     }
 
     // MARK: - Crypto
@@ -591,9 +590,9 @@ final class MediaContentServiceTests: XCTestCase {
 
     // MARK: - Streaming
 
-    func testALargeUploadIsChunkedAndSaysSoInItsMetadata() async throws {
-        // The framing cannot be inferred from the ciphertext, so a chunked file whose metadata
-        // forgot to say `chunkSize` is a file nothing can ever read back.
+    func testAnUploadFromDiskIsNEB1WithPlainMetadata() async throws {
+        // NEB1 carries its own framing (neutrino#318), so the metadata is `{ name, mimeType }` like
+        // every other client's — no `chunkSize`, which only the legacy Photos-chunked shape needed.
         let streaming = makeStreamingService()
         let source = makeTemporaryDirectory().appendingPathComponent("clip.mov")
         let plaintext = Data(repeating: 0xAB, count: 5000)
@@ -615,7 +614,11 @@ final class MediaContentServiceTests: XCTestCase {
 
         XCTAssertEqual(metadata.name, "clip.mov")
         XCTAssertEqual(metadata.mimeType, "video/quicktime")
-        XCTAssertEqual(metadata.chunkSize, MediaCrypto.defaultChunkSize)
+        XCTAssertNil(metadata.chunkSize)
+
+        let ciphertext = try Self.filePart(fromUploadOf: "/files/upload")
+        XCTAssertEqual(Array(ciphertext.prefix(4)), DriveFileCrypto.neb1Magic)
+        XCTAssertEqual(try DriveFileCrypto.decrypt(ciphertext, dek: dek), plaintext)
     }
 
     func testALargeOriginalIsDownloadedStreamedAndDecryptedByteForByte() async throws {
@@ -662,31 +665,27 @@ final class MediaContentServiceTests: XCTestCase {
                        SHA256.hash(data: plaintext))
     }
 
-    func testASmallFileUploadedFromDiskStaysInTheFormatTheWebClientReads() async throws {
-        // Below the chunking threshold there is no `chunkSize` at all — which is what keeps the
-        // metadata blob exactly the shape the web client writes and reads.
-        let streaming = makeStreamingService(streamingThreshold: 1024, chunkingThreshold: 1 << 30)
-        let source = makeTemporaryDirectory().appendingPathComponent("small.jpg")
-        try TestImages.jpeg(size: 200).write(to: source)
-
+    func testAPictureUploadedFromMemoryIsNEB1Too() async throws {
+        // Every file body is NEB1 whatever its size or source (spec §4.3); a picture held in
+        // memory used to go up as a single push.
+        let picture = TestImages.jpeg(size: 200)
         MockURLProtocol.route([
             ("/key", 204, Data()),
             ("/files/upload", 201, Data(Self.uploadResponseJSON(id: "file-s").utf8)),
         ])
-        _ = try await streaming.upload(fileURL: source, fileName: "small.jpg",
-                                        mimeType: "image/jpeg", thumbnailBase64: nil)
+        _ = try await sut.upload(data: picture, fileName: "small.jpg", mimeType: "image/jpeg",
+                                 thumbnailBase64: nil, folderID: "renditions")
 
         let sealedKey = try Self.sealedFileKeyFromKeyRequest()
         let dek = try sut.unsealDEK(sealedKey)
         let body = try XCTUnwrap(MockURLProtocol.body(forPathContaining: "/files/upload"))
         let metadata = try MediaCrypto.decryptMetadata(try Self.field("encrypted_metadata", in: body),
                                                        dek: dek)
-
         XCTAssertNil(metadata.chunkSize)
-        // And the ciphertext really is single-push: the one-shot decryptor reads it.
+
         let ciphertext = try Self.filePart(fromUploadOf: "/files/upload")
-        XCTAssertEqual(Data(try MediaCrypto.decrypt(ciphertext, dek: dek)),
-                       try Data(contentsOf: source))
+        XCTAssertEqual(Array(ciphertext.prefix(4)), DriveFileCrypto.neb1Magic)
+        XCTAssertEqual(Data(try MediaCrypto.decrypt(ciphertext, dek: dek)), picture)
     }
 
     // MARK: - Multipart inspection
