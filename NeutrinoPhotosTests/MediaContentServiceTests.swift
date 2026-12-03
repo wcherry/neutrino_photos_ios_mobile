@@ -618,6 +618,7 @@ final class MediaContentServiceTests: XCTestCase {
 
         let ciphertext = try Self.filePart(fromUploadOf: "/files/upload")
         XCTAssertEqual(Array(ciphertext.prefix(4)), DriveFileCrypto.neb1Magic)
+        XCTAssertEqual(ciphertext[ciphertext.startIndex + 5], 0x02, "a video is written seekable (neutrino#352)")
         XCTAssertEqual(try DriveFileCrypto.decrypt(ciphertext, dek: dek), plaintext)
     }
 
@@ -685,6 +686,7 @@ final class MediaContentServiceTests: XCTestCase {
 
         let ciphertext = try Self.filePart(fromUploadOf: "/files/upload")
         XCTAssertEqual(Array(ciphertext.prefix(4)), DriveFileCrypto.neb1Magic)
+        XCTAssertEqual(ciphertext[ciphertext.startIndex + 5], 0x01, "a picture stays sequential")
         XCTAssertEqual(Data(try MediaCrypto.decrypt(ciphertext, dek: dek)), picture)
     }
 

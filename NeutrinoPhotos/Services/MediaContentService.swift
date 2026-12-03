@@ -408,7 +408,10 @@ final class MediaContentService: ObservableObject {
         let keyVersion = try await sealingVersion()
         let dek = MediaCrypto.newDEK()
         // NEB1, as every client writes a file body (neutrino#318, spec §4.3).
-        let ciphertext = try await Self.offMain { try DriveFileCrypto.encryptNEB1(data, dek: dek) }
+        let ciphertext = try await Self.offMain {
+            // Video is written seekable (alg 0x02, neutrino#352) so it can be scrubbed; pictures stay sequential.
+            try DriveFileCrypto.encryptNEB1(data, dek: dek, alg: DriveFileCrypto.neb1Alg(forMimeType: mimeType))
+        }
         let encryptedMetadata = try MediaCrypto.encryptMetadata(name: fileName, mimeType: mimeType,
                                                                 dek: dek)
         let sealedFileKey = try sealDEK(dek, keyVersion: keyVersion)
@@ -466,7 +469,8 @@ final class MediaContentService: ObservableObject {
         // it, whose framing had to ride in the metadata as `chunkSize`; NEB1 carries its own, so
         // the metadata is `{ name, mimeType }` like every other client's.
         _ = try await Self.offMain {
-            try DriveFileCrypto.encryptNEB1(from: fileURL, to: ciphertextURL, dek: dek)
+            try DriveFileCrypto.encryptNEB1(from: fileURL, to: ciphertextURL, dek: dek,
+                                           alg: DriveFileCrypto.neb1Alg(forMimeType: mimeType))
         }
 
         let encryptedMetadata = try MediaCrypto.encryptMetadata(name: fileName, mimeType: mimeType,
