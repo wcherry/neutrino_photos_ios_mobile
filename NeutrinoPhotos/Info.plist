@@ -46,6 +46,10 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Neutrino Photos needs camera access to scan the QR code that carries your encryption key.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Neutrino Photos asks for Face ID before sending your encryption key to a TV.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Neutrino Photos connects to your TV to set it up with your account and encryption key.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Neutrino Photos needs permission to save a photo back to your device's photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

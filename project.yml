@@ -117,6 +117,10 @@ targets:
         # `DataScannerViewController`, so this app needs the string even though nothing else here
         # takes a picture. Without it the scan sheet terminates the process rather than prompting.
         NSCameraUsageDescription: "Neutrino Photos needs camera access to scan the QR code that carries your encryption key."
+        # Settings › Add a TV (`AddTVView` in `NeutrinoUI`) sends the sealed key straight to the TV
+        # over the local network, after Face ID.
+        NSLocalNetworkUsageDescription: "Neutrino Photos connects to your TV to set it up with your account and encryption key."
+        NSFaceIDUsageDescription: "Neutrino Photos asks for Face ID before sending your encryption key to a TV."
         # Import runs through SwiftUI's `PhotosPicker`, which selects out of process and hands
         # back only what the user picked — that needs no photo-library authorization. This string
         # covers the *other* direction: saving a photo back to the device's library from the
