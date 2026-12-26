@@ -2,6 +2,7 @@ import SwiftUI
 import NeutrinoCore
 import NeutrinoAuth
 import NeutrinoCrypto
+import NeutrinoUI
 
 // MARK: - SettingsView
 
@@ -27,6 +28,7 @@ struct SettingsView: View {
 
     @State private var deviceName = DeviceIdentity.deviceName
     @State private var showsSignOutConfirmation = false
+    @State private var showsAddTV = false
     @State private var storage: MediaContentService.StorageBreakdown?
 
     // MARK: - Body
@@ -52,6 +54,10 @@ struct SettingsView: View {
             if drive.quota == nil {
                 await drive.loadQuota()
             }
+        }
+        .sheet(isPresented: $showsAddTV) {
+            AddTVView(isPresented: $showsAddTV)
+                .environmentObject(authService)
         }
         .confirmationDialog("Sign out of Neutrino Photos?",
                             isPresented: $showsSignOutConfirmation, titleVisibility: .visible) {
@@ -248,6 +254,7 @@ struct SettingsView: View {
                     .onSubmit { DeviceIdentity.setDeviceName(deviceName) }
             }
             NavigationLink("Devices and sessions") { DevicesView() }
+            Button("Add a TV") { showsAddTV = true }
             NavigationLink {
                 EncryptionSettingsView()
             } label: {
