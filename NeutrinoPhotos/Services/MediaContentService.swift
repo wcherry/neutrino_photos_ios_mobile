@@ -44,6 +44,30 @@ enum MediaContentError: LocalizedError {
     }
 }
 
+// MARK: - DeviceUpload
+
+/// An upload of something in this device's photo library, named so that it is only sent once.
+struct DeviceUpload {
+    /// `photo-sync:<the item's ID in Apple Photos>`, which Neutrino Drive's photo backup uses too.
+    let source: String
+    let createdAt: Date?
+    let allowsCellular: Bool
+
+    init(localIdentifier: String, isMotion: Bool = false, createdAt: Date?, allowsCellular: Bool) {
+        source = "photo-sync:\(localIdentifier)\(isMotion ? "#motion" : "")"
+        self.createdAt = createdAt
+        self.allowsCellular = allowsCellular
+    }
+
+    /// Everything the file needs, in the one request, so none is left to do if the app is closed.
+    func append(to form: inout MultipartFormBody, key: SealedFileKey) {
+        form.appendField(name: "encrypted_file_key", value: key.sealed)
+        form.appendField(name: "key_version", value: String(key.keyVersion))
+        form.appendField(name: "import_source", value: source)
+        form.appendField(name: "created_at", value: createdAt.map { ISO8601DateFormatter().string(from: $0) })
+    }
+}
+
 // MARK: - SealedFileKey
 
 /// A photo's DEK as the server holds it: the sealed blob, and which of the caller's identity
@@ -401,7 +425,7 @@ final class MediaContentService: ObservableObject {
     ///   including this app's.
     @discardableResult
     func upload(data: Data, fileName: String, mimeType: String, thumbnailBase64: String?,
-                folderID: String? = nil,
+                folderID: String? = nil, device: DeviceUpload? = nil,
                 onProgress: (@MainActor (Double) -> Void)? = nil) async throws -> String {
         // Before any work: a device whose key is not the account's fails each photo in one request
         // rather than after encrypting it.
@@ -422,11 +446,22 @@ final class MediaContentService: ObservableObject {
         // Written *before* the file part: the server reads the multipart stream in order and stops
         // at the file, so a field that follows the bytes is one it never sees.
         form.appendField(name: "thumbnail_b64", value: thumbnailBase64)
+        device?.append(to: &form, key: sealedFileKey)
         form.appendFile(name: "file", fileName: fileName, mimeType: mimeType, data: ciphertext)
 
-        let response = try await api.upload(method: "POST", path: "/api/v1/drive/files/upload",
+        let response: Data
+        if let device, api.backgroundUploads != nil {
+            let bodyURL = try newBodyFile()
+            defer { try? FileManager.default.removeItem(at: bodyURL) }
+            try form.finalized().write(to: bodyURL)
+            response = try await api.upload(method: "POST", path: "/api/v1/drive/files/upload",
+                                            contentType: form.contentType, bodyFile: bodyURL,
+                                            background: device, onProgress: onProgress)
+        } else {
+            response = try await api.upload(method: "POST", path: "/api/v1/drive/files/upload",
                                             contentType: form.contentType, body: form.finalized(),
                                             onProgress: onProgress)
+        }
         let fileID = try await finishUpload(response: response, sealedFileKey: sealedFileKey)
         logger.debug("upload succeeded: id=\(fileID, privacy: .public) (\(data.count) bytes)")
 
@@ -449,7 +484,7 @@ final class MediaContentService: ObservableObject {
     /// manual verification exists to catch the loss of.
     @discardableResult
     func upload(fileURL: URL, fileName: String, mimeType: String, thumbnailBase64: String?,
-                folderID: String? = nil,
+                folderID: String? = nil, device: DeviceUpload? = nil,
                 onProgress: (@MainActor (Double) -> Void)? = nil) async throws -> String {
         let keyVersion = try await sealingVersion()
         let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int64)
@@ -457,7 +492,7 @@ final class MediaContentService: ObservableObject {
 
         try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
         let ciphertextURL = stagingDirectory.appendingPathComponent("\(UUID().uuidString).enc")
-        let bodyURL = stagingDirectory.appendingPathComponent("\(UUID().uuidString).body")
+        let bodyURL = try newBodyFile()
         defer {
             try? FileManager.default.removeItem(at: ciphertextURL)
             try? FileManager.default.removeItem(at: bodyURL)
@@ -481,16 +516,53 @@ final class MediaContentService: ObservableObject {
         form.appendField(name: "encrypted_metadata", value: encryptedMetadata)
         form.appendField(name: "folder_id", value: folderID)
         form.appendField(name: "thumbnail_b64", value: thumbnailBase64)
+        device?.append(to: &form, key: sealedFileKey)
         try form.write(to: bodyURL,
                        filePart: .init(name: "file", fileName: fileName, mimeType: mimeType),
                        fileURL: ciphertextURL)
+        // The body is a second copy of a video that may be gigabytes.
+        try? FileManager.default.removeItem(at: ciphertextURL)
 
         let response = try await api.upload(method: "POST", path: "/api/v1/drive/files/upload",
                                             contentType: form.contentType, bodyFile: bodyURL,
-                                            onProgress: onProgress)
+                                            background: device, onProgress: onProgress)
         let fileID = try await finishUpload(response: response, sealedFileKey: sealedFileKey)
         logger.debug("streamed upload succeeded: id=\(fileID, privacy: .public) (\(size) bytes, NEB1)")
         return fileID
+    }
+
+    /// A new place for a request body, where a background upload can still read it if the app goes.
+    private func newBodyFile() throws -> URL {
+        let directory = api.backgroundUploads?.directory ?? stagingDirectory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("\(UUID().uuidString).body")
+    }
+
+    // MARK: - Uploads made earlier
+
+    /// A photo from this device that is in the account already.
+    struct EarlierUpload: Decodable, Equatable {
+        let fileId: String
+        /// Thrown away since. It must not come back by itself.
+        let trashed: Bool
+    }
+
+    /// Looks for a photo that Neutrino Drive's photo backup sent from this device, or that this
+    /// app sent and was closed before it heard back.
+    ///
+    /// Throws when it can't tell, as uploading anyway might send the photo twice.
+    func earlierUpload(of source: String) async throws -> EarlierUpload? {
+        struct Request: Encodable { let importSources: [String] }
+        struct Response: Decodable { let files: [EarlierUpload] }
+        try await api.backgroundUploads?.waitForEarlier(source)
+        do {
+            let answer: Response = try await api.post("/api/v1/drive/imported-files/find",
+                                                      body: Request(importSources: [source]),
+                                                      decoder: JSONDecoder())
+            return answer.files.first
+        } catch APIError.server(statusCode: 404) {
+            return nil   // A server from before it could be asked.
+        }
     }
 
     /// Stores the file key and reports the new file's id.
@@ -500,6 +572,8 @@ final class MediaContentService: ObservableObject {
     /// than being fire-and-forget.
     private func finishUpload(response: Data, sealedFileKey: SealedFileKey) async throws -> String {
         let created = try Self.driveDecoder.decode(APIFileResponse.self, from: response)
+        // Only a server that read the key sent with the file repeats where the file came from.
+        if created.importSource != nil { return created.id }
         // `keyVersion` is sent, not left to the server's default of 1. Omitting it on a rotated
         // account files a photo sealed to v3 under v1, and every client — this one included — then
         // reaches for the wrong key and cannot open a picture that is perfectly intact.
@@ -560,7 +634,8 @@ final class MediaContentService: ObservableObject {
     /// Registered as a photo afterwards, by the import pipeline, once the still names it — the
     /// platform convention (`neutrino/agent_docs/live-photos.md`). The still's link is what keeps it
     /// from being a second entry in the timeline; see ``PhotoLibraryService/allItems``.
-    func uploadLivePhotoVideo(forOriginal fileID: String, from url: URL) async throws -> String? {
+    func uploadLivePhotoVideo(forOriginal fileID: String, from url: URL,
+                              device: DeviceUpload? = nil) async throws -> String? {
         guard let drive else { return nil }
         guard let folderID = try await drive.livePhotosFolderID() else { return nil }
 
@@ -570,7 +645,7 @@ final class MediaContentService: ObservableObject {
         // a property worth writing a second code path around.
         let videoFileID = try await upload(fileURL: url, fileName: name,
                                             mimeType: "video/quicktime", thumbnailBase64: nil,
-                                            folderID: folderID)
+                                            folderID: folderID, device: device)
         logger.debug("live photo motion stored for \(fileID, privacy: .public)")
         return videoFileID
     }
@@ -819,9 +894,10 @@ private struct APIFileResponse: Decodable {
     let name: String
     let sizeBytes: Int64
     let mimeType: String
+    let importSource: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, sizeBytes, mimeType
+        case id, name, sizeBytes, mimeType, importSource
     }
 }
 

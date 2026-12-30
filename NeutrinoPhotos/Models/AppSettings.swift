@@ -50,6 +50,8 @@ final class AppSettings: ObservableObject {
         static let timelineGrouping = "settings.timelineGrouping"
         static let showArchived     = "settings.showArchived"
         static let wifiOnlyUploads  = "settings.wifiOnlyUploads"
+        static let backsUpAutomatically = "backup.isOn"
+        static let backsUpOnlyWhileCharging = "backup.onlyWhileCharging"
         static let publishesLocation = "settings.publishesLocation"
         static let importsLiveMotion = "settings.importsLiveMotion"
         static let hidesUploadedDeviceItems = "settings.hidesUploadedDeviceItems"
@@ -79,6 +81,17 @@ final class AppSettings: ObservableObject {
     /// `PhotoImportService` against `NetworkMonitor.isExpensive`.
     @Published var wifiOnlyUploads: Bool {
         didSet { defaults.set(wifiOnlyUploads, forKey: Keys.wifiOnlyUploads) }
+    }
+
+    /// Whether new photos upload by themselves. Turned on through ``AutoBackupService``, which needs
+    /// to ask for access first and note where it starts.
+    @Published var backsUpAutomatically: Bool {
+        didSet { defaults.set(backsUpAutomatically, forKey: Keys.backsUpAutomatically) }
+    }
+
+    /// Whether automatic backup waits for a charger. An import started by hand doesn't.
+    @Published var backsUpOnlyWhileCharging: Bool {
+        didSet { defaults.set(backsUpOnlyWhileCharging, forKey: Keys.backsUpOnlyWhileCharging) }
     }
 
     /// Whether a photograph's coordinates are sent to Neutrino along with the rest of its metadata.
@@ -172,6 +185,8 @@ final class AppSettings: ObservableObject {
         // Defaults to on: an unattended import of a camera roll over cellular is a data bill, and
         // this is the more forgiving mistake of the two.
         self.wifiOnlyUploads = defaults.object(forKey: Keys.wifiOnlyUploads) as? Bool ?? true
+        self.backsUpAutomatically = defaults.bool(forKey: Keys.backsUpAutomatically)
+        self.backsUpOnlyWhileCharging = defaults.bool(forKey: Keys.backsUpOnlyWhileCharging)
         // Defaults off: see the property. Opting *in* to sending location is a decision; opting out
         // of it after the fact does not un-send what has already gone.
         self.publishesLocationMetadata =
@@ -197,6 +212,8 @@ final class AppSettings: ObservableObject {
         timelineGrouping = .day
         showArchived = false
         wifiOnlyUploads = true
+        backsUpAutomatically = false
+        backsUpOnlyWhileCharging = false
         publishesLocationMetadata = false
         importsLivePhotoMotion = true
         hidesUploadedDeviceItems = false

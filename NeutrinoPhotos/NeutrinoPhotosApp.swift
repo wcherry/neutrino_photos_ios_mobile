@@ -31,6 +31,7 @@ struct NeutrinoPhotosApp: App {
     @StateObject private var content: MediaContentService
     @StateObject private var importer: PhotoImportService
     @StateObject private var libraryImporter: LibraryImportService
+    @StateObject private var autoBackup: AutoBackupService
     @StateObject private var ledger: ImportLedger
     @StateObject private var vault: KeyVaultService
     /// Re-seals what this device sealed to a key the account no longer publishes — see
@@ -69,7 +70,8 @@ struct NeutrinoPhotosApp: App {
 
         // Built here rather than lazily inside the services so there is exactly one client, one
         // `URLSession`, and one place a test can swap the transport.
-        let api = APIClient()
+        let api = APIClient(backgroundUploads: .shared)
+        let authService = AuthService()
         let store = try? LocalStore.makeDefault()
         let drive = PhotosDriveService(api: api, store: store)
         // Given the client, because a cover thumbnail is a fetch now rather than bytes riding along
@@ -95,7 +97,7 @@ struct NeutrinoPhotosApp: App {
                                            ledger: ledger, deviceLibrary: deviceLibrary)
 
         self.store = store
-        _authService = StateObject(wrappedValue: AuthService())
+        _authService = StateObject(wrappedValue: authService)
         _keyFiles = StateObject(wrappedValue: KeyFileRouter())
         _api = StateObject(wrappedValue: api)
         _library = StateObject(wrappedValue: library)
@@ -119,10 +121,22 @@ struct NeutrinoPhotosApp: App {
             content: content, library: library, settings: settings, monitor: monitor, vault: vault,
             deviceLibrary: deviceLibrary, ledger: ledger
         ))
-        _libraryImporter = StateObject(wrappedValue: LibraryImportService(
+        let libraryImporter = LibraryImportService(
             pipeline: pipeline, deviceLibrary: deviceLibrary, settings: settings, monitor: monitor,
             albums: albums, store: store
-        ))
+        )
+        _libraryImporter = StateObject(wrappedValue: libraryImporter)
+        // iOS may start the app in the background to back up, with no window and so no `configure()`.
+        let autoBackup = AutoBackupService(importer: libraryImporter, deviceLibrary: deviceLibrary,
+                                           settings: settings) {
+            api.authService = authService
+            guard authService.isAuthenticated else { return false }
+            await BackgroundUploads.shared.removeLeftovers()
+            await libraryImporter.restore()
+            return true
+        }
+        autoBackup.registerBackgroundTasks()
+        _autoBackup = StateObject(wrappedValue: autoBackup)
     }
 
     // MARK: - Scene
@@ -139,6 +153,7 @@ struct NeutrinoPhotosApp: App {
                 .environmentObject(keyRepair)
                 .environmentObject(importer)
                 .environmentObject(libraryImporter)
+                .environmentObject(autoBackup)
                 .environmentObject(ledger)
                 .environmentObject(vault)
                 .environmentObject(devices)
@@ -156,13 +171,11 @@ struct NeutrinoPhotosApp: App {
                 // happened — it simply stops answering. Re-reading it on every return to the
                 // foreground is the only way the screen that shows it can be right.
                 .onChange(of: scenePhase) { phase in
+                    if phase == .background { autoBackup.schedule() }
                     guard phase == .active else { return }
                     deviceLibrary.refresh()
-                    // An import only runs in the foreground — the background assertion buys the
-                    // seconds after a home-press and no more — so iOS stops one every time the user
-                    // looks at another app. Carrying on here is what keeps that from ending the
-                    // upload for good, silently; a run the user paused themselves is left alone.
-                    libraryImporter.resumeIfBackgrounded()
+                    libraryImporter.returnedToForeground()
+                    Task { await autoBackup.run() }
                     if authService.isAuthenticated {
                         Task { await keyRepair.checkAndRepair() }
                     }
@@ -205,6 +218,7 @@ struct NeutrinoPhotosApp: App {
         // one. `restore()` hydrates it and reads back a queue the last launch was killed mid-way
         // through — see `LibraryImportService.restore()`.
         await libraryImporter.restore()
+        Task { await autoBackup.run() }
         await authService.refreshTokenIfNeeded()
         // A session restored from the Keychain has tokens but no profile — login is where the
         // other one comes from, and a relaunch doesn't go through it.
@@ -236,6 +250,7 @@ private struct RootView: View {
     @EnvironmentObject private var library: PhotoLibraryService
     @EnvironmentObject private var content: MediaContentService
     @EnvironmentObject private var libraryImporter: LibraryImportService
+    @EnvironmentObject private var autoBackup: AutoBackupService
     @EnvironmentObject private var deviceBrowser: DeviceLibraryBrowser
 
     @State private var showsUnlock = false
@@ -279,6 +294,7 @@ private struct RootView: View {
                 // first listing came back — and, worse, find an import ledger claiming their whole
                 // camera roll was already uploaded.
                 Task {
+                    autoBackup.reset()
                     await libraryImporter.reset()
                     await library.clearLocalCopy()
                     content.clearCache()

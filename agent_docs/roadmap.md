@@ -748,6 +748,8 @@ and it has no route for its Upload button without `fullLibraryImport`'s queue be
 
 ## Epic 7 — Automatic Backup & Background Upload
 
+**Shipped.** How it turned out is in the README, under "Automatic backup"; what follows is the plan.
+
 **Goal:** New photos back themselves up without the user opening the app.
 
 Covers mvp.md §3 Automatic Backup, §19 items 5, 6.
