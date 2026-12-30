@@ -49,6 +49,9 @@ final class AppSettings: ObservableObject {
         static let theme            = "settings.theme"
         static let timelineGrouping = "settings.timelineGrouping"
         static let showArchived     = "settings.showArchived"
+        static let showFolders      = "settings.showFolders"
+        static let folder           = "settings.folder"
+        static let includesSubfolders = "settings.includesSubfolders"
         static let wifiOnlyUploads  = "settings.wifiOnlyUploads"
         static let backsUpAutomatically = "backup.isOn"
         static let backsUpOnlyWhileCharging = "backup.onlyWhileCharging"
@@ -75,6 +78,21 @@ final class AppSettings: ObservableObject {
     /// point of archiving them.
     @Published var showArchived: Bool {
         didSet { defaults.set(showArchived, forKey: Keys.showArchived) }
+    }
+
+    /// Whether the timeline offers Drive's folders to choose from.
+    @Published var showFolders: Bool {
+        didSet { defaults.set(showFolders, forKey: Keys.showFolders) }
+    }
+
+    /// The Drive folder the timeline is limited to while folders are shown, or nil for all photos.
+    @Published var folderID: String? {
+        didSet { defaults.set(folderID, forKey: Keys.folder) }
+    }
+
+    /// Whether choosing a folder also shows what is in the folders inside it.
+    @Published var includesSubfolders: Bool {
+        didSet { defaults.set(includesSubfolders, forKey: Keys.includesSubfolders) }
     }
 
     /// When on, an import waits for Wi-Fi rather than sending originals over cellular. Enforced in
@@ -182,6 +200,9 @@ final class AppSettings: ObservableObject {
             rawValue: defaults.string(forKey: Keys.timelineGrouping) ?? ""
         ) ?? .day
         self.showArchived = defaults.object(forKey: Keys.showArchived) as? Bool ?? false
+        self.showFolders = defaults.bool(forKey: Keys.showFolders)
+        self.folderID = defaults.string(forKey: Keys.folder)
+        self.includesSubfolders = defaults.object(forKey: Keys.includesSubfolders) as? Bool ?? true
         // Defaults to on: an unattended import of a camera roll over cellular is a data bill, and
         // this is the more forgiving mistake of the two.
         self.wifiOnlyUploads = defaults.object(forKey: Keys.wifiOnlyUploads) as? Bool ?? true
@@ -211,6 +232,9 @@ final class AppSettings: ObservableObject {
         theme = .system
         timelineGrouping = .day
         showArchived = false
+        showFolders = false
+        folderID = nil
+        includesSubfolders = true
         wifiOnlyUploads = true
         backsUpAutomatically = false
         backsUpOnlyWhileCharging = false

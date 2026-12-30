@@ -37,6 +37,8 @@ final class TimelineCache {
         let revision: Int
         let grouping: TimelineGrouping
         let showsArchived: Bool
+        /// Nil while folders aren't shown.
+        var folder: FolderFilter?
     }
 
     // MARK: - Output
@@ -46,6 +48,10 @@ final class TimelineCache {
 
     /// Those items grouped at the current density.
     private(set) var sections: [TimelineSection] = []
+
+    /// The folders on offer, and the one that `items` is limited to.
+    private(set) var folders: [FolderFilter.Choice] = []
+    private(set) var folder: FolderFilter.Choice?
 
     /// How many times the work has actually been done. Exposed so a test can assert that a body
     /// pass with unchanged inputs is free — the whole point of the type, and not otherwise
@@ -70,7 +76,11 @@ final class TimelineCache {
         self.inputs = inputs
         recomputeCount += 1
 
-        let items = source()
+        var items = source()
+        (folders, folder) = ([], nil)
+        if let filter = inputs.folder {
+            (items, folders, folder) = filter.apply(to: items)
+        }
         self.items = items
         self.sections = TimelineSection.sections(from: items, grouping: inputs.grouping)
         return true

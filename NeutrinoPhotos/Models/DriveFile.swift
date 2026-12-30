@@ -77,20 +77,14 @@ struct DriveFile: Identifiable, Hashable, Decodable {
 
 // MARK: - DriveFolder
 
-struct DriveFolder: Identifiable, Hashable, Decodable {
+struct DriveFolder: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let parentID: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, parentId
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        parentID = try container.decodeIfPresent(String.self, forKey: .parentId)
+        case id, name
+        case parentID = "parentId"
     }
 
     init(id: String, name: String, parentID: String? = nil) {
