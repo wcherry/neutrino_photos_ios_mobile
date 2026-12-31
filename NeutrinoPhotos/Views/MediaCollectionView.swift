@@ -1,4 +1,5 @@
 import SwiftUI
+import NeutrinoUI
 
 // MARK: - MediaCollectionView
 
@@ -66,7 +67,7 @@ struct MediaCollectionView: View {
     var body: some View {
         Group {
             if items.isEmpty {
-                emptyState
+                CenteredScrollView { emptyState }
             } else {
                 ScrollView {
                     if collection == .trash {
@@ -165,6 +166,7 @@ struct MediaCollectionView: View {
                             .shadow(radius: 2)
                             .padding(6)
                     }
+                    .accessibilityLabel("Restore")
                 }
                 .contextMenu {
                     Button {
@@ -194,6 +196,7 @@ struct MediaCollectionView: View {
         VStack(spacing: 10) {
             Image(systemName: collection.symbolName)
                 .font(.system(size: 44, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text(collection.emptyMessage)
                 .font(.subheadline)

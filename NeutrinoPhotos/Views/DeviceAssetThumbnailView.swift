@@ -25,6 +25,7 @@ struct DeviceAssetThumbnailView: View {
 
     /// Held per cell rather than read in `body`: `body` runs on every scroll pass.
     @State private var image: UIImage?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // MARK: - Body
 
@@ -53,13 +54,16 @@ struct DeviceAssetThumbnailView: View {
         .overlay(alignment: .topTrailing) { importedMark }
         .overlay(alignment: .bottomTrailing) { selectionMark }
         .scaleEffect(selectionState == .selected ? 0.88 : 1)
-        .animation(.easeOut(duration: 0.12), value: selectionState)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selectionState)
         // Keyed on the asset and the size, so a cell reused for a different item — which is what
         // `LazyVGrid` does as you scroll — fetches the new one, and a rotation that changes the
         // column width re-requests at the size it will actually be drawn at.
         .task(id: ThumbnailRequest(identifier: asset.localIdentifier, side: side)) {
             image = await browser.thumbnail(for: asset.localIdentifier, targetSize: pixelSize)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityName)
+        .accessibilityAddTraits(selectionState == .selected ? [.isImage, .isSelected] : .isImage)
     }
 
     /// The size asked of Photos, in pixels rather than points — `PHImageManager` works in pixels,
@@ -68,6 +72,14 @@ struct DeviceAssetThumbnailView: View {
         let scale = UIScreen.main.scale
         let pixels = max(side, 1) * scale
         return CGSize(width: pixels, height: pixels)
+    }
+
+    private var accessibilityName: String {
+        [asset.isVideo ? "Video" : "Photo",
+         asset.isVideo ? Self.durationText(asset.duration) : nil,
+         asset.creationDate?.formatted(date: .long, time: .shortened),
+         isImported ? "already in your library" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 
     // MARK: - Badges

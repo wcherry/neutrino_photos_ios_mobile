@@ -39,6 +39,7 @@ struct PhotoThumbnailView: View {
     /// Held per cell rather than read in `body`: `body` runs on every scroll pass, and touching a
     /// cache from it would be a lookup per frame.
     @State private var image: UIImage?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -66,7 +67,7 @@ struct PhotoThumbnailView: View {
         // checkmark alone is easy to miss in a grid of thumbnails scrolling past. `scaleEffect`
         // rather than padding: it leaves the layout alone, so selecting cannot reflow the grid.
         .scaleEffect(selectionState == .selected ? 0.88 : 1)
-        .animation(.easeOut(duration: 0.12), value: selectionState)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selectionState)
         // Keyed on the file *and* on where its thumbnail lives, so a cell drawn before the server's
         // thumbnail job has run redraws when the next listing brings a URL. The URL is safe to
         // compare on every scroll pass in a way the base64 it replaced was not — it is sixty bytes
@@ -74,6 +75,9 @@ struct PhotoThumbnailView: View {
         .task(id: ThumbnailIdentity(fileID: item.fileID, thumbnailURL: item.thumbnailURL)) {
             image = await thumbnails.image(for: item)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.accessibilityName)
+        .accessibilityAddTraits(selectionState == .selected ? [.isImage, .isSelected] : .isImage)
     }
 
     // MARK: - Badges
@@ -129,6 +133,23 @@ struct PhotoThumbnailView: View {
                 .shadow(radius: 2)
                 .padding(5)
         }
+    }
+}
+
+// MARK: - Name
+
+extension MediaItem {
+
+    /// What a picture is called when it can't be seen: its title if it was given one, otherwise what it is
+    /// and when it was taken, and then what its badges show. A file name such as IMG_4821 says nothing.
+    var accessibilityName: String {
+        let title = metadata?.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let kindName = kind == .video ? "Video" : isLivePhoto ? "Live Photo" : "Photo"
+        return [title.isEmpty ? kindName : "\(kindName), \(title)",
+                timelineDate.formatted(date: .long, time: .shortened),
+                isStarred ? "favorite" : nil,
+                isArchived ? "archived" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 }
 

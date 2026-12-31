@@ -201,6 +201,7 @@ struct SearchView: View {
         VStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 40, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text("No results for “\(text)”")
                 .font(.headline)

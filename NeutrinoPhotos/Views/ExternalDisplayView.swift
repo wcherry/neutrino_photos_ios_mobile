@@ -37,6 +37,7 @@ struct ExternalDisplayView: View {
         VStack(spacing: 12) {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 56, weight: .light))
+                .accessibilityHidden(true)
             Text("Neutrino Photos")
                 .font(.title2.weight(.semibold))
             Text("Open an album on your device and tap Play to show it here.")
@@ -66,6 +67,7 @@ struct SlideshowStage: View {
     /// Trails `frame` so a change of photograph can be wrapped in `withAnimation` here, while a
     /// sharper picture of the *same* photograph replaces the blurry one without a transition.
     @State private var shown: SlideshowFrame?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -73,7 +75,7 @@ struct SlideshowStage: View {
                 content(shown)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .id(shown.itemID)
-                    .transition(transition.anyTransition(isAdvancing: isAdvancing))
+                    .transition(transition.calmer(if: reduceMotion).anyTransition(isAdvancing: isAdvancing))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,7 +85,7 @@ struct SlideshowStage: View {
             if newFrame?.itemID == shown?.itemID {
                 shown = newFrame
             } else {
-                withAnimation(transition.animation) { shown = newFrame }
+                withAnimation(transition.calmer(if: reduceMotion).animation) { shown = newFrame }
             }
         }
     }
@@ -104,11 +106,12 @@ struct SlideshowStage: View {
                     .offset(applied.offset(fitted: fitted))
                     // Responsive enough to follow a finger, smooth enough that a flip or a zoom
                     // button reads as a movement rather than a jump — on both screens.
-                    .animation(.interactiveSpring(), value: applied)
+                    .animation(reduceMotion ? nil : .interactiveSpring(), value: applied)
             }
         } else if frame.isUnavailable {
             Image(systemName: "lock.slash")
                 .font(.system(size: 40, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.white.opacity(0.6))
         } else {
             ProgressView()

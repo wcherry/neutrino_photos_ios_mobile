@@ -153,7 +153,7 @@ struct PhotoAccessView: View {
             Image(systemName: symbol)
                 .font(.body)
                 .foregroundStyle(.tint)
-                .frame(width: 24)
+                .frame(minWidth: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.medium))

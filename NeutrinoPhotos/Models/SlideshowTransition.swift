@@ -14,6 +14,12 @@ enum SlideshowTransition: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The one to play for someone who has asked for less movement: a dissolve in place of anything that
+    /// slides or zooms.
+    func calmer(if reduceMotion: Bool) -> SlideshowTransition {
+        reduceMotion && self != .none ? .dissolve : self
+    }
+
     var displayName: String {
         switch self {
         case .dissolve: return "Dissolve"

@@ -97,6 +97,8 @@ struct TimelineScrubberView: View {
         .padding(.vertical, 8)
         .opacity(isShowing ? 1 : 0)
         .animation(.easeInOut(duration: 0.2), value: isShowing)
+        // The headings are the way through the dates without a finger: the rotor goes from one to the next.
+        .accessibilityHidden(true)
         // Off when hidden, so an invisible track cannot swallow a tap meant for the photograph
         // underneath it.
         .allowsHitTesting(isShowing)
