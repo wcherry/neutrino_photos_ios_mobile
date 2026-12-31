@@ -268,7 +268,7 @@ struct SettingsView: View {
                                                                     countStyle: .file))
                 }
             }
-            LabeledContent("Server", value: AuthService.baseURL)
+            ServerRow()
             Button("Sign out", role: .destructive) { showsSignOutConfirmation = true }
         } header: {
             Text("Account")
