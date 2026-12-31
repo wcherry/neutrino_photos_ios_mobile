@@ -49,6 +49,10 @@ final class PhotosDriveService: ObservableObject {
     /// alone by a failure — a stale number beats a blank one, and neither is worth an error banner.
     @Published private(set) var quota: DriveQuota?
 
+    /// Every folder in the account's Drive, for limiting the timeline to one. The last known ones
+    /// until ``loadFolders()`` has been round.
+    @Published private(set) var folders: [DriveFolder] = []
+
     // MARK: - Configuration
 
     /// The Drive folder encrypted preview renditions live in.
@@ -165,6 +169,29 @@ final class PhotosDriveService: ObservableObject {
     /// that was never registered.
     func delete(fileID: String) async throws {
         _ = try await api.send(method: "DELETE", path: "/api/v1/drive/files/\(fileID)")
+    }
+
+    // MARK: - Folders
+
+    func loadFolders() async {
+        struct Response: Codable { let folders: [DriveFolder] }
+        if folders.isEmpty, let saved = await store?.string(forKey: LocalStore.MetaKey.folders),
+           let known = try? JSONDecoder().decode(Response.self, from: Data(saved.utf8)) {
+            folders = known.folders
+        }
+        do {
+            let answer: Response = try await api.get("/api/v1/drive/folders", decoder: JSONDecoder())
+            if answer.folders != folders { folders = answer.folders }
+            try? await store?.setString(String(decoding: JSONEncoder().encode(answer), as: UTF8.self),
+                                        forKey: LocalStore.MetaKey.folders)
+        } catch {
+            logger.error("loadFolders failed: \(error, privacy: .public)")
+        }
+    }
+
+    /// Signing out: another account's folders are none of the next one's business.
+    func forgetFolders() {
+        folders = []
     }
 
     // MARK: - Quota

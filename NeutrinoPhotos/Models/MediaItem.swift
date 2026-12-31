@@ -41,6 +41,8 @@ struct MediaItem: Identifiable, Hashable {
     let fileName: String
     let mimeType: String
     let sizeBytes: Int64
+    /// The Drive folder the file is in, or nil for the top level, where every upload goes.
+    let folderID: String?
     /// Where the grid's picture is fetched from — a relative path such as
     /// `/api/v1/drive/files/<id>/thumbnail?v=<updatedAt millis>` — or nil when the item has no
     /// thumbnail at all: a video, or a file whose uploader sent none.
@@ -133,7 +135,7 @@ struct MediaItem: Identifiable, Hashable {
     // MARK: - Init
 
     init(id: String, fileID: String, fileName: String, mimeType: String, sizeBytes: Int64,
-         thumbnailURL: String? = nil,
+         folderID: String? = nil, thumbnailURL: String? = nil,
          isStarred: Bool = false, isArchived: Bool = false, captureDate: Date? = nil,
          createdAt: Date, updatedAt: Date, deletedAt: Date? = nil,
          metadata: MediaMetadata? = nil) {
@@ -142,6 +144,7 @@ struct MediaItem: Identifiable, Hashable {
         self.fileName = fileName
         self.mimeType = mimeType
         self.sizeBytes = sizeBytes
+        self.folderID = folderID
         self.thumbnailURL = thumbnailURL
         self.isStarred = isStarred
         self.isArchived = isArchived
@@ -162,7 +165,7 @@ struct MediaItem: Identifiable, Hashable {
     init(driveFile file: DriveFile) {
         self.init(id: Self.driveOnlyIDPrefix + file.id, fileID: file.id,
                   fileName: file.name, mimeType: file.mimeType,
-                  sizeBytes: file.sizeBytes, thumbnailURL: file.coverThumbnailURL,
+                  sizeBytes: file.sizeBytes, folderID: file.folderID, thumbnailURL: file.coverThumbnailURL,
                   createdAt: file.createdAt, updatedAt: file.updatedAt)
     }
 }
@@ -456,7 +459,7 @@ extension MediaItem: Decodable {
     /// The Photos endpoints serialize with serde's `rename_all = "camelCase"`, so these names are
     /// the wire names and no key strategy is applied — see `PhotoLibraryService.decoder`.
     private enum CodingKeys: String, CodingKey {
-        case id, fileId, fileName, mimeType, sizeBytes, thumbnailUrl
+        case id, fileId, fileName, mimeType, sizeBytes, folderId, thumbnailUrl
         case isStarred, isArchived, captureDate, createdAt, updatedAt, deletedAt, metadata
     }
 
@@ -467,6 +470,7 @@ extension MediaItem: Decodable {
         fileName = try container.decode(String.self, forKey: .fileName)
         mimeType = try container.decode(String.self, forKey: .mimeType)
         sizeBytes = try container.decode(Int64.self, forKey: .sizeBytes)
+        folderID = try container.decodeIfPresent(String.self, forKey: .folderId)
         thumbnailURL = try container.decodeIfPresent(String.self, forKey: .thumbnailUrl)
         isStarred = try container.decode(Bool.self, forKey: .isStarred)
         isArchived = try container.decode(Bool.self, forKey: .isArchived)

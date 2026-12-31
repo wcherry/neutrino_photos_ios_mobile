@@ -248,6 +248,7 @@ private struct RootView: View {
     @EnvironmentObject private var vault: KeyVaultService
     @EnvironmentObject private var keyFiles: KeyFileRouter
     @EnvironmentObject private var library: PhotoLibraryService
+    @EnvironmentObject private var drive: PhotosDriveService
     @EnvironmentObject private var content: MediaContentService
     @EnvironmentObject private var libraryImporter: LibraryImportService
     @EnvironmentObject private var autoBackup: AutoBackupService
@@ -297,6 +298,7 @@ private struct RootView: View {
                     autoBackup.reset()
                     await libraryImporter.reset()
                     await library.clearLocalCopy()
+                    drive.forgetFolders()
                     content.clearCache()
                 }
                 // Not the user's photographs leaking between accounts — the device library is the

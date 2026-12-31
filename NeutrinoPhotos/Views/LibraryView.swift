@@ -19,6 +19,7 @@ struct LibraryView: View {
     @EnvironmentObject private var settings: AppSettings
     /// Held for the bulk "Add to Album" action and handed on to its sheet.
     @EnvironmentObject private var albums: AlbumService
+    @EnvironmentObject private var drive: PhotosDriveService
     @EnvironmentObject private var importer: PhotoImportService
     @EnvironmentObject private var libraryImporter: LibraryImportService
     @EnvironmentObject private var vault: KeyVaultService
@@ -76,7 +77,11 @@ struct LibraryView: View {
         cache.refresh(
             TimelineCache.Inputs(revision: library.revision,
                                  grouping: settings.timelineGrouping,
-                                 showsArchived: settings.showArchived)
+                                 showsArchived: settings.showArchived,
+                                 folder: settings.showFolders
+                                     ? FolderFilter(folders: drive.folders, selected: settings.folderID,
+                                                    includesSubfolders: settings.includesSubfolders)
+                                     : nil)
         ) {
             library.timeline(showingArchived: settings.showArchived)
         }
@@ -95,7 +100,14 @@ struct LibraryView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }
         // Pulling to refresh while picking items out of the grid is a gesture conflict with no
         // right answer, so selection mode simply does not offer it.
-        .refreshable { if !selection.isActive { await library.load() } }
+        .refreshable {
+            guard !selection.isActive else { return }
+            if settings.showFolders { Task { await drive.loadFolders() } }
+            await library.load()
+        }
+        .task(id: settings.showFolders) {
+            if settings.showFolders { await drive.loadFolders() }
+        }
         .task {
             // The first read only. Every later one is somebody else's job: pulling to refresh
             // above, and `ContentView`, which watches for the app coming back to the foreground and
@@ -245,7 +257,7 @@ struct LibraryView: View {
     // MARK: - Toolbar
 
     private var navigationTitle: String {
-        guard selection.isActive else { return "Library" }
+        guard selection.isActive else { return cache.folder?.name ?? "Library" }
         return selection.isEmpty ? "Select Items" : "\(selection.count) Selected"
     }
 
@@ -268,6 +280,7 @@ struct LibraryView: View {
                         }
                     }
                     Toggle("Show Archived", isOn: $settings.showArchived)
+                    Toggle("Show Folders", isOn: $settings.showFolders)
                     if !cache.items.isEmpty {
                         Divider()
                         Button {
@@ -425,6 +438,9 @@ struct LibraryView: View {
                        systemImage: "exclamationmark.circle", tint: .red)
             }
             lockedBanner
+            if settings.showFolders, !cache.folders.isEmpty, !selection.isActive {
+                folderBar
+            }
             // A pull to refresh lets go once the newest page is in, but the rest of a large library
             // is still being re-read behind it — and deletions only land when that finishes. Without
             // this the walk was invisible, and its ending looked like a refresh nobody asked for.
@@ -449,6 +465,35 @@ struct LibraryView: View {
                 .accessibilityHint("Tap to try loading your library again.")
             }
         }
+    }
+
+    /// Which Drive folder the timeline shows.
+    private var folderBar: some View {
+        Menu {
+            Picker("Folder", selection: $settings.folderID) {
+                Text("All Photos").tag(String?.none)
+                ForEach(cache.folders) { folder in
+                    Text(folder.path).tag(Optional(folder.id))
+                }
+            }
+            Toggle("Include Subfolders", isOn: $settings.includesSubfolders)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "folder")
+                Text(cache.folder?.path ?? "All Photos")
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption)
+                Spacer()
+            }
+            .font(.subheadline)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .background(.bar)
+        .accessibilityLabel("Folder: \(cache.folder?.path ?? "All Photos")")
     }
 
     /// The locked state, as the timeline shows it.
@@ -620,7 +665,18 @@ struct LibraryView: View {
 
     // MARK: - Empty state
 
+    @ViewBuilder
     private var emptyState: some View {
+        if cache.folder != nil {
+            Text("No photos in this folder")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            emptyLibrary
+        }
+    }
+
+    private var emptyLibrary: some View {
         VStack(spacing: 12) {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 52, weight: .light))

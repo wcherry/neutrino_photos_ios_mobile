@@ -36,6 +36,7 @@ its own Settings > Encryption page, chosen in the app or simply tapped in Files.
 | Video | Playback of the decrypted original, streamed to disk rather than held | COMPLETE |
 | Import | Multi-select from the system picker, HEIC→JPEG, EXIF capture date, thumbnail, upload progress, cancel, duplicate skip | COMPLETE |
 | Full-library import | Scan the whole device library, resumable queue with pause and retry, incremental re-runs, albums recreated, progress and ETA | COMPLETE |
+| Folders | Show Folders limits the timeline to a Drive folder, with or without its subfolders | COMPLETE |
 | Automatic backup | New photos and videos, in the background; Wi-Fi only, only while charging, last backup | COMPLETE |
 | Photo library | Optional `PHPhotoLibrary` access: real capture dates, favorites, coordinates, Live Photo motion, RAW originals, save back to the device | COMPLETE |
 | Metadata | Dimensions, camera, lens, exposure, coordinates — extracted on device and published, with location held back by default | COMPLETE |

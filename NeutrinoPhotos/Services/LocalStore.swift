@@ -149,6 +149,11 @@ actor LocalStore {
         ALTER TABLE photo ADD COLUMN thumbnail_url TEXT;
         UPDATE photo SET thumbnail = NULL, thumbnail_mime_type = NULL;
         """,
+
+        // 5 — the Drive folder a photograph is in (issue #14). Filled in by the next listing.
+        """
+        ALTER TABLE photo ADD COLUMN folder_id TEXT;
+        """,
     ]
 
     /// What ``migrations`` adds up to. Asserted in tests so an appended migration that forgets to
@@ -165,6 +170,8 @@ actor LocalStore {
         static let renditionsSyncedAt = "renditions.syncedAt"
         /// The Drive folder holding the encrypted paired videos of imported Live Photos.
         static let livePhotosFolderID = "livePhotos.folderID"
+        /// The account's Drive folders as last listed, as JSON.
+        static let folders = "drive.folders"
         /// When the device's photo library was last scanned for a full-library import, so the next
         /// run can say what "since last time" means.
         static let lastLibraryScanAt = "import.lastScanAt"
@@ -304,7 +311,7 @@ actor LocalStore {
         // index order with no sort step — which is the whole reason the column exists.
         let sql = """
         SELECT id, file_id, file_name, mime_type, size_bytes, thumbnail_url,
-               is_starred, is_archived, capture_date, created_at, updated_at, metadata, deleted_at
+               is_starred, is_archived, capture_date, created_at, updated_at, metadata, deleted_at, folder_id
         FROM photo WHERE is_trashed = ? ORDER BY timeline_date DESC;
         """
         var items: [MediaItem] = []
@@ -321,8 +328,8 @@ actor LocalStore {
         INSERT OR REPLACE INTO photo
             (id, file_id, file_name, mime_type, size_bytes, thumbnail_url,
              is_starred, is_archived, is_trashed, capture_date, created_at, updated_at,
-             timeline_date, metadata, deleted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+             timeline_date, metadata, deleted_at, folder_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """
         try run(sql) { statement in
             bind(statement, 1, item.id)
@@ -340,6 +347,7 @@ actor LocalStore {
             sqlite3_bind_double(statement, 13, item.timelineDate.timeIntervalSince1970)
             bind(statement, 14, item.metadata.flatMap(Self.encodeMetadata))
             bind(statement, 15, item.deletedAt?.timeIntervalSince1970)
+            bind(statement, 16, item.folderID)
         }
     }
 
@@ -361,6 +369,7 @@ actor LocalStore {
             fileName: text(statement, 2) ?? "",
             mimeType: text(statement, 3) ?? "application/octet-stream",
             sizeBytes: sqlite3_column_int64(statement, 4),
+            folderID: text(statement, 13),
             thumbnailURL: text(statement, 5),
             isStarred: sqlite3_column_int(statement, 6) != 0,
             isArchived: sqlite3_column_int(statement, 7) != 0,

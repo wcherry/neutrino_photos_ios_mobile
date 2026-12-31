@@ -79,6 +79,7 @@ struct SettingsView: View {
                 }
             }
             Toggle("Show archived photos", isOn: $settings.showArchived)
+            Toggle("Show folders", isOn: $settings.showFolders)
             Picker("Appearance", selection: $settings.theme) {
                 ForEach(AppTheme.allCases) { theme in
                     Text(theme.displayName).tag(theme)
