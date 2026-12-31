@@ -25,6 +25,8 @@ struct SettingsView: View {
     @EnvironmentObject private var deviceLibrary: DevicePhotoLibrary
     @EnvironmentObject private var ledger: ImportLedger
     @EnvironmentObject private var libraryImporter: LibraryImportService
+    @EnvironmentObject private var autoBackup: AutoBackupService
+    @State private var lacksPhotoAccess = false
 
     @State private var deviceName = DeviceIdentity.deviceName
     @State private var showsSignOutConfirmation = false
@@ -90,7 +92,27 @@ struct SettingsView: View {
 
     private var backupSection: some View {
         Section {
-            LabeledContent("Automatic backup", value: "Not available yet")
+            Toggle("Back up new photos", isOn: Binding(
+                get: { settings.backsUpAutomatically },
+                set: { isOn in Task { lacksPhotoAccess = await !autoBackup.setEnabled(isOn) } }
+            ))
+            if lacksPhotoAccess, !deviceLibrary.access.isUsable {
+                NavigationLink {
+                    PhotoAccessView()
+                } label: {
+                    Label("Backup needs access to your photos", systemImage: "exclamationmark.triangle")
+                }
+            }
+            if settings.backsUpAutomatically {
+                Toggle("Only while charging", isOn: $settings.backsUpOnlyWhileCharging)
+                LabeledContent("Last backup") {
+                    if let last = autoBackup.lastCompletedAt {
+                        Text(last, format: .relative(presentation: .named))
+                    } else {
+                        Text("Not yet")
+                    }
+                }
+            }
             Toggle("Upload over Wi-Fi only", isOn: $settings.wifiOnlyUploads)
             LabeledContent("Connection", value: connectionDescription)
             LabeledContent("Uploads", value: "Full resolution")
@@ -102,9 +124,12 @@ struct SettingsView: View {
             Text("""
                  Photos and videos upload at the resolution the camera wrote them; HEIC photos are \
                  stored as full-resolution JPEG so every device and browser can open them. With \
-                 Wi-Fi only on, an import waits rather than using cellular data. Backing up new \
-                 photos automatically — and its charging and video options — arrives with \
-                 automatic backup; until then, import from the Library tab.
+                 Wi-Fi only on, uploads wait rather than use cellular data.
+
+                 Backup sends photos and videos added from now on, also while the app is closed; \
+                 iOS decides when, often overnight. It stops if you swipe the app away, until you \
+                 open it again. For what is already on this device, use Import library. Photos \
+                 that Neutrino Drive already backed up from this device aren't sent again.
 
                  This device remembers \(ledger.count) uploaded item(s) — by their identity in \
                  Apple Photos and by a hash of their bytes — so importing the same photos twice \

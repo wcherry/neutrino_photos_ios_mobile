@@ -81,9 +81,16 @@ final class MediaImportPipeline {
             return Outcome(item: nil, wasDuplicate: true)
         }
 
+        if let device, let earlier = try await content.earlierUpload(of: upload(of: device).source) {
+            return try await adopt(earlier, device: device, fingerprint: fingerprint) {
+                await self.finish(item: $0, bytes: bytes, device: device)
+            }
+        }
+
         let fileID = try await content.upload(data: prepared.data, fileName: fileName,
                                               mimeType: prepared.mimeType,
                                               thumbnailBase64: prepared.thumbnailBase64,
+                                              device: device.map { upload(of: $0) },
                                               onProgress: onProgress)
         // The asset's date first. EXIF is absent from screenshots, screen recordings, and anything
         // an editor exported, and every one of those would otherwise file itself under today.
@@ -112,8 +119,15 @@ final class MediaImportPipeline {
             return Outcome(item: nil, wasDuplicate: true)
         }
 
+        if let device, let earlier = try await content.earlierUpload(of: upload(of: device).source) {
+            return try await adopt(earlier, device: device, fingerprint: fingerprint) {
+                await self.finishVideo(item: $0, device: device)
+            }
+        }
+
         let fileID = try await content.upload(fileURL: url, fileName: fileName, mimeType: mimeType,
-                                              thumbnailBase64: nil, onProgress: onProgress)
+                                              thumbnailBase64: nil, device: device.map { upload(of: $0) },
+                                              onProgress: onProgress)
         // A video carries no EXIF this app reads, so the asset's date is the *only* capture date it
         // will ever have — without library access every clip sorts under its upload time.
         let item = try await library.register(fileID: fileID, captureDate: device?.creationDate)
@@ -131,6 +145,24 @@ final class MediaImportPipeline {
     private func isDuplicate(localIdentifier: String?, fingerprint: String) async -> Bool {
         if let localIdentifier, ledger.contains(localIdentifier: localIdentifier) { return true }
         return await ledger.contains(fingerprint: fingerprint)
+    }
+
+    private func upload(of device: DeviceAsset, isMotion: Bool = false) -> DeviceUpload {
+        DeviceUpload(localIdentifier: device.localIdentifier, isMotion: isMotion,
+                     createdAt: device.creationDate, allowsCellular: !settings.wifiOnlyUploads)
+    }
+
+    /// Puts a photo that is in the account already into the library, instead of sending it again.
+    private func adopt(_ earlier: MediaContentService.EarlierUpload, device: DeviceAsset, fingerprint: String,
+                       finish: (MediaItem) async -> Void) async throws -> Outcome {
+        var item: MediaItem?
+        if !earlier.trashed {
+            item = try await library.register(fileID: earlier.fileId, captureDate: device.creationDate)
+        }
+        await ledger.record(localIdentifier: device.localIdentifier, fingerprint: fingerprint, photoID: item?.id)
+        // Already described when it was in this library before, by whoever put it there.
+        if let item, item.metadata == nil { await finish(item) }
+        return Outcome(item: item, wasDuplicate: true)
     }
 
     // MARK: - After the original is safe
@@ -209,8 +241,12 @@ final class MediaImportPipeline {
                 for: device.localIdentifier) else { return nil }
             defer { try? FileManager.default.removeItem(at: url) }
             let motion = await LivePhotoClipReader.motionPhoto(ofClipAt: url)
-            guard let clipFileID = try await content.uploadLivePhotoVideo(forOriginal: fileID,
-                                                                          from: url) else { return nil }
+            let clip = upload(of: device, isMotion: true)
+            if let earlier = try await content.earlierUpload(of: clip.source) {
+                return earlier.trashed ? nil : LiveMotion(fileID: earlier.fileId, motion: motion)
+            }
+            guard let clipFileID = try await content.uploadLivePhotoVideo(
+                forOriginal: fileID, from: url, device: clip) else { return nil }
             return LiveMotion(fileID: clipFileID, motion: motion)
         } catch {
             logger.error("live photo motion failed for \(fileID, privacy: .public): \(error, privacy: .public)")

@@ -30,12 +30,14 @@ import NeutrinoCrypto
 /// the OS kills. Serial also makes the byte accounting honest and gives the queue somewhere
 /// natural to check whether it should still be running at all — see ``waitForConditions()``.
 ///
-/// ## What this is not
+/// ## In the background
 ///
-/// Not background upload. The run needs the app to be in the foreground (a background task
-/// assertion buys the seconds after a home-press, no more), which is why automatic backup is a
-/// separate piece of work, Epic 7. What it *is* is a run that loses nothing
-/// when the app goes away: everything is on the row before the next item starts.
+/// Each upload is handed to iOS (``BackgroundUploads``), which finishes it while the app is
+/// suspended and wakes the app when it has. The run then carries on from where it stood. If the
+/// app was killed instead, everything finished is on its row, and an upload that nobody was there
+/// to record is found again by ``MediaContentService/earlierUpload(of:)``.
+///
+/// ``AutoBackupService`` uses the same runs for new photos: see ``backUp(_:)``.
 @MainActor
 final class LibraryImportService: ObservableObject {
 
@@ -94,6 +96,12 @@ final class LibraryImportService: ObservableObject {
         }
     }
 
+    /// Holding for a connection, a charger or a cooler phone.
+    var isWaiting: Bool {
+        if case .waiting = phase { return true }
+        return false
+    }
+
     // MARK: - Tuning
 
     /// How many times an item is retried automatically before it is left in the failed list for the
@@ -133,14 +141,16 @@ final class LibraryImportService: ObservableObject {
 
     private var runTask: Task<Void, Never>?
 
-    /// Set when iOS took the app away mid-run rather than when the user pressed Pause.
-    ///
-    /// The two are the same stop and must not be the same resume. A run the user paused stays
-    /// paused; a run that stopped because the background assertion expired is one they never asked
-    /// to stop, and leaving it there is how an upload started from the device-library grid ends up
-    /// making no progress at all — the user backgrounds the app for thirty seconds, comes back, and
-    /// nothing is running.
-    private var wasPausedByBackgrounding = false
+    /// The items that this run is for, when it is an automatic backup. It leaves the rest of the
+    /// queue alone: that is an import that somebody may have paused. Nil for a run by hand.
+    private var backupItems: Set<String>?
+    private var phaseBeforeBackup: Phase = .idle
+
+    /// Whether the phone is on power, for ``AppSettings/backsUpOnlyWhileCharging``.
+    var isCharging: () -> Bool = {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        return UIDevice.current.batteryState != .unplugged
+    }
 
     /// Which run is the current one.
     ///
@@ -189,7 +199,7 @@ final class LibraryImportService: ObservableObject {
     /// forgetting it.
     func restore() async {
         await ledger.hydrate()
-        guard let store else { return }
+        guard phase == .idle, let store else { return }
         counts = await store.importQueueCounts()
         lastScannedAt = await date(forKey: LocalStore.MetaKey.lastLibraryScanAt)
         lastCompletedAt = await date(forKey: LocalStore.MetaKey.lastLibraryImportAt)
@@ -300,13 +310,55 @@ final class LibraryImportService: ObservableObject {
     /// - Returns: false when nothing could be queued, with ``phase`` carrying the reason.
     @discardableResult
     func importSelected(_ assets: [ScannedAsset]) async -> Bool {
+        guard deviceLibrary.access.isUsable else {
+            phase = .paused("Neutrino Photos needs access to your photo library to upload from it.")
+            return false
+        }
+        guard await enqueue(assets) else { return false }
+        // A no-op while a run is already draining — `start()` refuses a second one — and the rows
+        // just written are the next it will take.
+        start()
+        logger.notice("queued \(assets.count) hand-picked item(s)")
+        // `start()` can refuse — this device holding no encryption key is the one that actually
+        // happens — and it records why on the phase rather than by throwing. Reporting that as a
+        // successful queueing is how a tap on Upload ends up clearing the selection, starting
+        // nothing, and explaining nothing: the rows are queued, but no run is going to take them.
+        // They stay queued, so answering the reason and tapping Resume costs no second selection.
+        if case .paused(let reason?) = phase {
+            logger.error("nothing will drain the queue: \(reason, privacy: .public)")
+            return false
+        }
+        return true
+    }
+
+    /// Uploads new photos for ``AutoBackupService``. Returns when every one of them is in the
+    /// account, or when the run has ended without that: true or false.
+    func backUp(_ assets: [ScannedAsset]) async -> Bool {
+        await ledger.hydrate()
+        let new = assets.filter { !ledger.contains(localIdentifier: $0.localIdentifier) }
+        guard !new.isEmpty else { return true }
+        // A scan replaces the queue, and finds these too.
+        if case .scanning = phase { return false }
+        if runTask == nil { phaseBeforeBackup = phase }
+        guard await enqueue(new) else { return false }
+
+        if runTask == nil {
+            backupItems = Set(new.map(\.localIdentifier))
+            startRun()
+        } else {
+            backupItems?.formUnion(new.map(\.localIdentifier))
+        }
+        while runTask != nil, !new.allSatisfy({ ledger.contains(localIdentifier: $0.localIdentifier) }) {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return new.allSatisfy { ledger.contains(localIdentifier: $0.localIdentifier) }
+    }
+
+    /// Puts items at the front of the queue.
+    private func enqueue(_ assets: [ScannedAsset]) async -> Bool {
         guard !assets.isEmpty else { return false }
         guard let store else {
             phase = .paused("This device's library index is unavailable. Import with the photo picker instead.")
-            return false
-        }
-        guard deviceLibrary.access.isUsable else {
-            phase = .paused("Neutrino Photos needs access to your photo library to upload from it.")
             return false
         }
 
@@ -329,25 +381,18 @@ final class LibraryImportService: ObservableObject {
         }
 
         await refreshCounts()
-        // A no-op while a run is already draining — `start()` refuses a second one — and the rows
-        // just written are the next it will take.
-        start()
-        logger.notice("queued \(queued.count) hand-picked item(s)")
-        // `start()` can refuse — this device holding no encryption key is the one that actually
-        // happens — and it records why on the phase rather than by throwing. Reporting that as a
-        // successful queueing is how a tap on Upload ends up clearing the selection, starting
-        // nothing, and explaining nothing: the rows are queued, but no run is going to take them.
-        // They stay queued, so answering the reason and tapping Resume costs no second selection.
-        if case .paused(let reason?) = phase {
-            logger.error("nothing will drain the queue: \(reason, privacy: .public)")
-            return false
-        }
         return true
     }
 
     // MARK: - Running
 
     func start() {
+        // Also turns a backup under way into a run through the whole queue.
+        backupItems = nil
+        startRun()
+    }
+
+    private func startRun() {
         guard runTask == nil else { return }
         guard counts.hasWorkLeft || counts.failed > 0 else { return }
         guard KeyImportService.hasStoredKeys() else {
@@ -356,7 +401,6 @@ final class LibraryImportService: ObservableObject {
         }
 
         phase = .running
-        wasPausedByBackgrounding = false
         rate.begin(at: Date())
         beginBackgroundTask()
         runGeneration &+= 1
@@ -402,33 +446,9 @@ final class LibraryImportService: ObservableObject {
         return true
     }
 
-    /// Stops a run because iOS is taking the app away, rather than because the user asked it to.
-    ///
-    /// Remembered as that kind of stop, which is the whole point of it having its own name:
-    /// ``resumeIfBackgrounded()`` carries this one on and leaves a deliberate pause alone.
-    func pauseForBackgrounding() {
-        wasPausedByBackgrounding = pause(reason: Self.backgroundedReason)
-    }
-
-    static let backgroundedReason = """
-        Paused while Neutrino Photos was in the background. It carries on by itself when you come \
-        back to the app — nothing has been lost.
-        """
-
-    /// Carries on a run that iOS stopped, rather than one the user did.
-    ///
-    /// Called when the app comes back to the foreground. An import only runs in the foreground —
-    /// the background assertion buys the seconds after a home-press and no more, which is Epic 7's
-    /// gap, not a bug — so without this a single glance at another app ends an upload permanently
-    /// and says nothing about it.
-    func resumeIfBackgrounded() {
-        guard wasPausedByBackgrounding, runTask == nil else { return }
-        guard counts.hasWorkLeft || counts.failed > 0 else {
-            wasPausedByBackgrounding = false
-            return
-        }
-        logger.notice("resuming an import that the background assertion stopped")
-        start()
+    /// The app is on screen again: a run still going needs a new allowance for when it leaves.
+    func returnedToForeground() {
+        if runTask != nil { beginBackgroundTask() }
     }
 
     /// Puts every failed row back in the queue and starts again — the Retry button.
@@ -444,7 +464,6 @@ final class LibraryImportService: ObservableObject {
     /// what has already been uploaded.
     func cancelRun() async {
         pause()
-        wasPausedByBackgrounding = false
         try? await store?.clearImportQueue()
         failures = []
         await refreshCounts()
@@ -460,7 +479,6 @@ final class LibraryImportService: ObservableObject {
     /// memory from outliving them.
     func reset() async {
         pause()
-        wasPausedByBackgrounding = false
         try? await store?.clearImportQueue()
         await ledger.forget()
         failures = []
@@ -515,6 +533,13 @@ final class LibraryImportService: ObservableObject {
 
         await refreshCounts()
         failures = (try? await store?.failedImportItems(limit: 50)) ?? []
+        if backupItems != nil, !stoppedEarly {
+            backupItems = nil
+            phase = counts.hasWorkLeft ? .interrupted : .finished
+            // An import that was paused before is still paused.
+            if counts.hasWorkLeft, case .paused = phaseBeforeBackup { phase = phaseBeforeBackup }
+            return
+        }
         guard !stoppedEarly, !counts.hasWorkLeft else {
             // A run that stopped with work left has to have said why. Everything that stops one
             // deliberately writes a phase — a condition, the Pause button, a store that would not
@@ -558,6 +583,9 @@ final class LibraryImportService: ObservableObject {
                 return
             }
             guard let next else { return }
+            if let backupItems, !backupItems.contains(next.localIdentifier) || !settings.backsUpAutomatically {
+                return
+            }
 
             // A row whose outcome could not be written comes straight back out of the queue, and
             // the pass would otherwise import the same photograph for ever without the counts
@@ -793,6 +821,9 @@ final class LibraryImportService: ObservableObject {
         if !monitor.shouldUpload(wifiOnly: settings.wifiOnlyUploads) {
             return "Waiting for Wi-Fi. Turn off “Upload over Wi-Fi only” in Settings to import over cellular."
         }
+        if backupItems != nil, settings.backsUpOnlyWhileCharging, !isCharging() {
+            return "Waiting for a charger. Turn off “Only while charging” in Settings to back up without one."
+        }
         if thermalState == .critical {
             return "Your iPhone is too warm to keep importing. This continues on its own once it cools down."
         }
@@ -819,18 +850,14 @@ final class LibraryImportService: ObservableObject {
 
     // MARK: - Background
 
-    /// Asks iOS for the seconds after a home-press.
-    ///
-    /// This is not background upload — that is Epic 7 and needs a background `URLSession`. What it
-    /// buys is that backgrounding the app mid-item finishes that item instead of killing it, so the
-    /// resume picks up at the next one rather than re-uploading the interrupted one.
+    /// Asks iOS for the seconds after a home-press, to get the item in flight encrypted and handed
+    /// over. When they run out the run is simply suspended with the app, and goes on when iOS
+    /// wakes it.
     private func beginBackgroundTask() {
         guard backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "library-import") {
             [weak self] in
-            // The window is closing. Stop cleanly: everything up to the last completed item is
-            // already on its row, and the interrupted one is still pending.
-            Task { @MainActor in self?.pauseForBackgrounding() }
+            Task { @MainActor in self?.endBackgroundTask() }
         }
     }
 

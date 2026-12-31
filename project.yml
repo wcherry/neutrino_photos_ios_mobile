@@ -137,6 +137,14 @@ targets:
         # The app drives that prompt itself, from Settings › Photo Library › Select More Photos,
         # so without this the user gets both — one they asked for and one they did not.
         PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
+        # Automatic backup (`AutoBackupService`). `fetch` is for the short, frequent turns and
+        # `processing` for the long one, usually overnight.
+        UIBackgroundModes:
+          - fetch
+          - processing
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.neutrino.photos.backup
+          - com.neutrino.photos.backup.refresh
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         # Required alongside CFBundleDocumentTypes or App Store Connect rejects the upload with

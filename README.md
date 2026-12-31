@@ -36,6 +36,7 @@ its own Settings > Encryption page, chosen in the app or simply tapped in Files.
 | Video | Playback of the decrypted original, streamed to disk rather than held | COMPLETE |
 | Import | Multi-select from the system picker, HEIC→JPEG, EXIF capture date, thumbnail, upload progress, cancel, duplicate skip | COMPLETE |
 | Full-library import | Scan the whole device library, resumable queue with pause and retry, incremental re-runs, albums recreated, progress and ETA | COMPLETE |
+| Automatic backup | New photos and videos, in the background; Wi-Fi only, only while charging, last backup | COMPLETE |
 | Photo library | Optional `PHPhotoLibrary` access: real capture dates, favorites, coordinates, Live Photo motion, RAW originals, save back to the device | COMPLETE |
 | Metadata | Dimensions, camera, lens, exposure, coordinates — extracted on device and published, with location held back by default | COMPLETE |
 | Media pipeline | Rendition ladder, encrypted preview beside each original, capped and evicted caches of decrypted media, SQLite library index | COMPLETE |
@@ -49,7 +50,7 @@ Search has no index behind it yet and says so; a tab that appeared later would m
 under the user's thumb.
 
 The app has no feature flags. What is built is on; what is not built is not in the code. Not here
-yet: automatic backup, offline mode, search, places, people, memories, editing, sharing, and
+yet: offline mode, search, places, people, memories, editing, sharing, and
 Universal Links — see `agent_docs/roadmap.md`.
 
 ## Architecture
@@ -79,6 +80,8 @@ NeutrinoPhotosApp        composition root — every service constructed once, in
 │   └── ImportLedger     what this device has already uploaded, by asset id and by content hash
 ├── PhotoImportService   the picker's half: selection → bytes → the pipeline, one item at a time
 ├── LibraryImportService the whole library: scan → resumable queue → the same pipeline
+├── AutoBackupService    new photos: what was added since last time, on opening and in background time
+├── BackgroundUploads    the URLSession that iOS keeps going while the app is suspended or closed
 ├── DevicePhotoLibrary   the device's own library: what Apple Photos knows, and saving back to it
 ├── NetworkMonitor       connectivity and whether the path is metered
 ├── AppSettings          preferences, in UserDefaults
@@ -355,9 +358,24 @@ the end of a pass, everything under three attempts goes back in the queue, so a 
 retried *around* the rest of the library rather than in front of it. After that it waits in a failed
 list with its error, and there is a Retry button.
 
-What this is *not* is background upload: the run needs the app in the foreground, and
-`beginBackgroundTask` buys only the seconds after a home-press so the item in flight can finish.
-Uploading with the app closed needs a background `URLSession`, which is Epic 7's automatic backup.
+### Automatic backup
+
+`AutoBackupService` asks Apple Photos' change history what was added since last time, and has
+`LibraryImportService` upload just that. The place it reached only moves on once everything up to
+there is in the account, so whatever failed or was cut off is found again. It runs when the app is
+opened, when a photo is taken while it is open, and in background time from `BGTaskScheduler`.
+
+The uploads belong to iOS (`BackgroundUploads`), so one that has started finishes with the app
+suspended or closed. The request carries the file's key, dates and name, and nothing has to follow.
+
+**A photo is only sent once.** Each upload is named `photo-sync:<the item's ID in Apple Photos>`,
+which is what Neutrino Drive's photo backup calls it too. Both apps ask the server for that name
+before sending (`POST /api/v1/drive/imported-files/find`). One that is there is added to the library
+instead, and one that is in the trash is left alone. If the server doesn't answer, nothing is sent.
+Two apps sending the same photo at the same moment could still both get through.
+
+iOS decides how often the app gets background time, and gives none after it is swiped away in the
+app switcher, until it is opened again.
 
 ## Known Gaps
 
@@ -368,11 +386,6 @@ passkey registered at `www.getneutrino.app` until that domain's `apple-app-site-
 carries `applinks` only. Until it does, the assertion fails with a domain error and the unlock screen
 falls back to the password, which is why a passkey is offered beside the other methods and never
 instead of them.
-
-**No automatic backup.** A whole camera roll can now be moved across in one resumable run, but
-somebody has to start it and leave the app open. Nothing watches for *new* photographs: there is no
-`PHPhotoLibraryChangeObserver`, no background `URLSession`, and no `BGTaskScheduler` registration,
-so a picture taken with the Camera app sits there until the next import. That is Epic 7.
 
 **Album structure survives only as far as Drive can express it.** Neutrino albums are a flat list of
 titles containing photographs, so that is what a full import recreates — matched by title, created

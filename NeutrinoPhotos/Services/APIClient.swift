@@ -134,14 +134,17 @@ final class APIClient: ObservableObject {
                                 category: "APIClient")
 
     private let session: URLSession
+    /// Nil in tests, whose session can't stand in for one that outlives the app.
+    let backgroundUploads: BackgroundUploads?
 
     var baseURL: String { AuthService.baseURL }
 
     // MARK: - Init
 
     /// - Parameter session: injected in tests as a `MockURLProtocol`-backed session.
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .shared, backgroundUploads: BackgroundUploads? = nil) {
         self.session = session
+        self.backgroundUploads = backgroundUploads
     }
 
     // MARK: - JSON
@@ -303,7 +306,10 @@ final class APIClient: ObservableObject {
     /// the whole body. That is what makes a multi-gigabyte video uploadable at all: the encrypted
     /// copy is written to a temporary file chunk by chunk (``MediaCrypto/encryptStream(from:to:dek:chunkSize:)``)
     /// and then handed to this, and neither half ever holds the video.
+    ///
+    /// - Parameter background: hands it to iOS, to finish even while the app is suspended.
     func upload(method: String, path: String, contentType: String, bodyFile: URL,
+                background: DeviceUpload? = nil,
                 onProgress: (@MainActor (Double) -> Void)? = nil) async throws -> Data {
         var request = try makeRequest(method: method, path: path)
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -311,7 +317,11 @@ final class APIClient: ObservableObject {
 
         do {
             let (data, response): (Data, URLResponse)
-            if let onProgress {
+            if let background, let backgroundUploads {
+                request.allowsExpensiveNetworkAccess = background.allowsCellular
+                (data, response) = try await backgroundUploads.upload(
+                    request, body: bodyFile, name: background.source, onProgress: onProgress)
+            } else if let onProgress {
                 let reporter = UploadProgressReporter(onProgress)
                 (data, response) = try await session.upload(for: request, fromFile: bodyFile,
                                                             delegate: reporter)

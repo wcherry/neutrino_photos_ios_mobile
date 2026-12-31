@@ -305,6 +305,38 @@ final class DevicePhotoLibrary: ObservableObject {
         return snapshot
     }
 
+    /// What was added to the library after `token`, newest first.
+    ///
+    /// By when it was *added*: a picture somebody sent keeps the date it was taken, which may be
+    /// years ago. `date` is for when Apple Photos no longer remembers as far back as `token`.
+    func assets(addedSince token: PHPersistentChangeToken?, orCreatedSince date: Date) -> [ScannedAsset] {
+        let options = PHFetchOptions()
+        options.includeHiddenAssets = false
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+
+        let results: PHFetchResult<PHAsset>
+        if let token, let changes = try? PHPhotoLibrary.shared().fetchPersistentChanges(since: token) {
+            var added: Set<String> = []
+            for change in changes {
+                guard let details = try? change.changeDetails(for: .asset) else { continue }
+                added.formUnion(details.insertedLocalIdentifiers)
+            }
+            guard !added.isEmpty else { return [] }
+            results = PHAsset.fetchAssets(withLocalIdentifiers: Array(added), options: options)
+        } else {
+            options.predicate = NSPredicate(format: "creationDate >= %@", date as NSDate)
+            results = PHAsset.fetchAssets(with: options)
+        }
+        return results.objects(at: IndexSet(integersIn: 0..<results.count)).compactMap(Self.scanned)
+    }
+
+    nonisolated private static func scanned(_ asset: PHAsset) -> ScannedAsset? {
+        guard asset.mediaType == .image || asset.mediaType == .video else { return nil }
+        return ScannedAsset(localIdentifier: asset.localIdentifier, creationDate: asset.creationDate,
+                            isVideo: asset.mediaType == .video, pixelWidth: asset.pixelWidth,
+                            pixelHeight: asset.pixelHeight, duration: asset.duration)
+    }
+
     /// The walk itself. `nonisolated` and `static` so it can run anywhere but the main actor.
     nonisolated private static func walkLibrary(
         progress: @escaping @Sendable (Int) -> Void) -> Snapshot {
@@ -324,15 +356,8 @@ final class DevicePhotoLibrary: ObservableObject {
         results.enumerateObjects { asset, index, _ in
             // Only what this app can store. `.audio` and `.unknown` exist in a `PHAsset` fetch and
             // there is nothing in this app that could show one.
-            guard asset.mediaType == .image || asset.mediaType == .video else { return }
-            assets.append(ScannedAsset(
-                localIdentifier: asset.localIdentifier,
-                creationDate: asset.creationDate,
-                isVideo: asset.mediaType == .video,
-                pixelWidth: asset.pixelWidth,
-                pixelHeight: asset.pixelHeight,
-                duration: asset.duration
-            ))
+            guard let scanned = scanned(asset) else { return }
+            assets.append(scanned)
             if index % 500 == 0 { progress(assets.count) }
         }
         progress(assets.count)

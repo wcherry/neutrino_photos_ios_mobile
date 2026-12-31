@@ -172,6 +172,12 @@ final class PhotosAppDelegate: NSObject, UIApplicationDelegate {
         OrientationLock.current
     }
 
+    /// Uploads ended while the app was suspended or not running.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        BackgroundUploads.shared.handleEvents(completion: completionHandler)
+    }
+
     func application(_ application: UIApplication,
                      configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
