@@ -92,6 +92,7 @@ struct VaultUnlockView: View {
         VStack(spacing: 10) {
             Image(systemName: "lock.rectangle.stack")
                 .font(.system(size: 52, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tint)
             Text("Unlock Your Photos")
                 .font(.title3.weight(.semibold))

@@ -1,4 +1,5 @@
 import SwiftUI
+import NeutrinoUI
 
 // MARK: - LibraryImportView
 
@@ -159,7 +160,7 @@ struct LibraryImportView: View {
                     Text(importer.currentName ?? activity)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimitUnlessLarge(1)
                 }
             }
             .padding(.vertical, 4)
@@ -267,7 +268,7 @@ struct LibraryImportView: View {
             Image(systemName: symbol)
                 .font(.body)
                 .foregroundStyle(.tint)
-                .frame(width: 24)
+                .frame(minWidth: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.medium))

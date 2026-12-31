@@ -1,4 +1,5 @@
 import SwiftUI
+import NeutrinoUI
 
 // MARK: - DeviceLibraryView
 
@@ -87,7 +88,7 @@ struct DeviceLibraryView: View {
             if !deviceLibrary.access.isUsable {
                 accessState
             } else if visibleAssets.isEmpty {
-                emptyState
+                CenteredScrollView { emptyState }
             } else {
                 grid
             }
@@ -324,7 +325,7 @@ struct DeviceLibraryView: View {
                     Text(reason)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimitUnlessLarge(2)
                 } else if let activity = importer.currentActivity {
                     // The overall bar moves once per item, and an item can be minutes long when its
                     // original has to come down from iCloud. Without this line those minutes look
@@ -332,7 +333,7 @@ struct DeviceLibraryView: View {
                     Text(activity)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimitUnlessLarge(1)
                 }
             }
             .padding(.horizontal)
@@ -373,6 +374,7 @@ struct DeviceLibraryView: View {
         VStack(spacing: 12) {
             Image(systemName: "lock.square.stacked")
                 .font(.system(size: 52, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text("Photo Access Needed")
                 .font(.title3.weight(.semibold))
@@ -437,6 +439,7 @@ struct DeviceLibraryView: View {
         VStack(spacing: 10) {
             Image(systemName: browser.isLoading ? "photo.stack" : "checkmark.circle")
                 .font(.system(size: 44, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text(emptyMessage)
                 .font(.subheadline)

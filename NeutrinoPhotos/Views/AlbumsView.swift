@@ -1,4 +1,5 @@
 import SwiftUI
+import NeutrinoUI
 
 // MARK: - AlbumsView
 
@@ -137,7 +138,7 @@ struct AlbumsView: View {
                 Image(systemName: "iphone")
                     .font(.body)
                     .foregroundStyle(.tint)
-                    .frame(width: 28)
+                    .frame(minWidth: 28)
                 Text("On This iPhone")
                     .foregroundStyle(.primary)
                 Spacer()
@@ -172,7 +173,7 @@ struct AlbumsView: View {
                 Image(systemName: collection.symbolName)
                     .font(.body)
                     .foregroundStyle(.tint)
-                    .frame(width: 28)
+                    .frame(minWidth: 28)
                 Text(collection.title)
                     .foregroundStyle(.primary)
                 Spacer()
@@ -228,7 +229,7 @@ struct AlbumsView: View {
             Text(album.title)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .lineLimitUnlessLarge(1)
             Text(album.subtitle)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -253,6 +254,7 @@ struct AlbumsView: View {
             } else {
                 Image(systemName: album.symbolName)
                     .font(.system(size: 30, weight: .light))
+                    .accessibilityHidden(true)
                     .foregroundStyle(.tertiary)
             }
         }

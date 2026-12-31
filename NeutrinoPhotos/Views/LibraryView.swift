@@ -88,7 +88,7 @@ struct LibraryView: View {
 
         return Group {
             if cache.items.isEmpty && !library.isLoading {
-                emptyState
+                CenteredScrollView { emptyState }
             } else {
                 grid
             }
@@ -481,7 +481,7 @@ struct LibraryView: View {
             HStack(spacing: 6) {
                 Image(systemName: "folder")
                 Text(cache.folder?.path ?? "All Photos")
-                    .lineLimit(1)
+                    .lineLimitUnlessLarge(1)
                     .truncationMode(.head)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption)
@@ -588,7 +588,7 @@ struct LibraryView: View {
                 Text(reason)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimitUnlessLarge(2)
             }
         }
         .padding(.horizontal)
@@ -620,7 +620,7 @@ struct LibraryView: View {
                 Text(name)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimitUnlessLarge(1)
             }
         }
         .padding(.horizontal)
@@ -643,7 +643,7 @@ struct LibraryView: View {
                 .foregroundStyle(.primary)
                 // Two lines: the transport failures now say which one happened, and several of
                 // those sentences do not fit a phone's width in one.
-                .lineLimit(2)
+                .lineLimitUnlessLarge(2)
                 .multilineTextAlignment(.leading)
             Spacer()
             switch accessory {
@@ -680,6 +680,7 @@ struct LibraryView: View {
         VStack(spacing: 12) {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 52, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text("No Photos Yet")
                 .font(.title3.weight(.semibold))

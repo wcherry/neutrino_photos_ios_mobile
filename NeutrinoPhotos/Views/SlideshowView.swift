@@ -279,6 +279,7 @@ private struct SlideshowControlsPanel: View {
                 } label: {
                     Image(systemName: controller.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 48))
+                        .accessibilityHidden(true)
                 }
                 .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
 

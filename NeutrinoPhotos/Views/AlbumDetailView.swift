@@ -1,4 +1,5 @@
 import SwiftUI
+import NeutrinoUI
 
 // MARK: - AlbumDetailView
 
@@ -52,7 +53,7 @@ struct AlbumDetailView: View {
     var body: some View {
         Group {
             if items.isEmpty && hasLoaded && !isLoading {
-                emptyState
+                CenteredScrollView { emptyState }
             } else if items.isEmpty && isLoading {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -242,6 +243,7 @@ struct AlbumDetailView: View {
         VStack(spacing: 10) {
             Image(systemName: album.symbolName)
                 .font(.system(size: 44, weight: .light))
+                .accessibilityHidden(true)
                 .foregroundStyle(.tertiary)
             Text(album.isAuto
                  ? "This album is generated automatically and has nothing in it yet."

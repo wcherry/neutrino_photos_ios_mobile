@@ -16,6 +16,7 @@ struct PhotoLinkUnavailableView: View {
             VStack(spacing: 14) {
                 Image(systemName: "photo.badge.exclamationmark")
                     .font(.system(size: 48, weight: .light))
+                    .accessibilityHidden(true)
                     .foregroundStyle(.secondary)
                 Text("This photo isn't available")
                     .font(.title3.weight(.semibold))

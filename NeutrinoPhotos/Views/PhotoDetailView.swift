@@ -161,6 +161,7 @@ struct PhotoDetailView: View {
                 Image(systemName: "chevron.left")
                     .font(.title3.weight(.semibold))
             }
+            .accessibilityLabel("Back")
             Spacer()
             VStack(spacing: 2) {
                 Text(current?.metadata?.title ?? current?.displayName ?? "")
@@ -189,6 +190,7 @@ struct PhotoDetailView: View {
                 Image(systemName: "info.circle")
                     .font(.title3)
             }
+            .accessibilityLabel("Info")
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -205,6 +207,7 @@ struct PhotoDetailView: View {
             } label: {
                 Image(systemName: current?.isStarred == true ? "heart.fill" : "heart")
             }
+            .accessibilityLabel(current?.isStarred == true ? "Remove from Favorites" : "Add to Favorites")
             Button {
                 Task { await saveToDevice() }
             } label: {
@@ -215,12 +218,14 @@ struct PhotoDetailView: View {
                     Image(systemName: "square.and.arrow.down")
                 }
             }
+            .accessibilityLabel(isSaving ? "Saving" : "Save to Device")
             .disabled(isSaving)
             Button {
                 showsAlbumPicker = true
             } label: {
                 Image(systemName: "rectangle.stack.badge.plus")
             }
+            .accessibilityLabel("Add to Album")
             Button {
                 guard let current else { return }
                 library.setArchived(id: current.id, isArchived: !current.isArchived)
@@ -228,6 +233,7 @@ struct PhotoDetailView: View {
                 Image(systemName: current?.isArchived == true
                       ? "arrow.up.bin" : "archivebox")
             }
+            .accessibilityLabel(current?.isArchived == true ? "Unarchive" : "Archive")
             Button(role: .destructive) {
                 guard let current else { return }
                 library.trash(id: current.id)
@@ -237,6 +243,7 @@ struct PhotoDetailView: View {
             } label: {
                 Image(systemName: "trash")
             }
+            .accessibilityLabel("Move to Trash")
         }
         .font(.title3)
         .padding(.vertical, 14)
@@ -285,6 +292,7 @@ private struct MediaPage: View {
     @EnvironmentObject private var content: MediaContentService
     @EnvironmentObject private var thumbnails: ThumbnailCache
     @EnvironmentObject private var vault: KeyVaultService
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var image: UIImage?
     @State private var stage: Stage = .none
@@ -385,7 +393,21 @@ private struct MediaPage: View {
                 .gesture(panGesture(image: image), including: scale > 1 ? .all : .subviews)
                 .onTapGesture(count: 2) { toggleZoom() }
                 .onTapGesture { showsChrome.toggle() }
-                .animation(.easeInOut(duration: 0.2), value: scale)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: scale)
+                // Pinching and double-tapping are VoiceOver's own, so zooming is swiping up and down.
+                .accessibilityElement()
+                .accessibilityLabel(item.accessibilityName)
+                .accessibilityValue(scale > 1 ? "Zoomed \(Int((scale * 100).rounded())) percent" : "")
+                .accessibilityAddTraits(.isImage)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: scale = min(scale * 1.5, maximumZoom)
+                    case .decrement: scale = max(1, scale / 1.5)
+                    @unknown default: return
+                    }
+                    offset = scale == 1 ? .zero : clamped(offset, image: image)
+                }
+                .accessibilityAction(named: showsChrome ? "Hide Controls" : "Show Controls") { showsChrome.toggle() }
                 .onAppear { viewport = geometry.size }
                 // A rotation keeps the zoom — what step 6 asks for — but an offset that was inside
                 // the picture in portrait can be outside it in landscape, so it is re-clamped.
