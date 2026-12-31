@@ -2,6 +2,7 @@ import Foundation
 import os.log
 import NeutrinoCore
 import NeutrinoAuth
+import NeutrinoCrypto
 
 // MARK: - APIError
 
@@ -198,13 +199,17 @@ final class APIClient: ObservableObject {
     /// swept between the listing and the fetch. That is a placeholder in one grid cell, not an
     /// error worth showing anybody.
     func dataIfPresent(path: String) async throws -> Data? {
+        try await answerIfPresent(path: path)?.data
+    }
+
+    private func answerIfPresent(path: String) async throws -> (data: Data, response: HTTPURLResponse)? {
         let request = try makeRequest(method: "GET", path: path)
         let (data, http) = try await execute(request)
         if http.statusCode == 404 || http.statusCode == 403 { return nil }
         guard (200...299).contains(http.statusCode) else {
             throw APIError.server(statusCode: http.statusCode)
         }
-        return data
+        return (data, http)
     }
 
     /// Downloads to a file rather than into memory, and moves it to `destination`.
@@ -398,8 +403,14 @@ final class APIClient: ObservableObject {
 /// The grid's picture, fetched. Declared here rather than beside ``ThumbnailFetching`` because a
 /// protocol inheriting `Sendable` must be conformed to in the file that declares the class.
 extension APIClient: ThumbnailFetching {
+    /// Opened if it is sealed with the file's key, so what the cache keeps is always a picture.
     func thumbnailData(at path: String) async throws -> Data? {
-        try await dataIfPresent(path: path)
+        guard let (data, response) = try await answerIfPresent(path: path) else { return nil }
+        return try await SealedThumbnail.picture(data, response: response) {
+            let parts = path.split(separator: "/")
+            guard let files = parts.firstIndex(of: "files"), files + 1 < parts.count else { return nil }
+            return try await self.fileKey(fileID: String(parts[files + 1]))
+        }
     }
 }
 
