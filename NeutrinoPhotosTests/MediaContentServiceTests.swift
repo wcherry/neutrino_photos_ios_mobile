@@ -360,6 +360,9 @@ final class MediaContentServiceTests: XCTestCase {
         let thumbnailIndex = try XCTUnwrap(text.range(of: "name=\"thumbnail_b64\"")).lowerBound
         let fileIndex = try XCTUnwrap(text.range(of: "name=\"file\"")).lowerBound
         XCTAssertLessThan(thumbnailIndex, fileIndex)
+        // Sealed, not the picture itself (neutrino#383): "NTH1" in base64 starts "TlRIM".
+        XCTAssertFalse(text.contains("dGh1bWI="))
+        XCTAssertTrue(text.contains("\r\n\r\nTlRIM"))
 
         XCTAssertFalse(body.range(of: original) != nil,
                        "the plaintext must never appear in the request body")

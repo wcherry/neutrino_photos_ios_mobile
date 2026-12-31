@@ -19,7 +19,7 @@ struct DriveFile: Identifiable, Hashable, Decodable {
     let folderID: String?
     let createdAt: Date
     let updatedAt: Date
-    /// Relative URL of the plaintext cover thumbnail, e.g.
+    /// Relative URL of the cover thumbnail, e.g.
     /// `/api/v1/drive/files/<id>/thumbnail?v=<updatedAt millis>`, or nil when the file has none.
     ///
     /// A URL rather than base64 bytes since issue #175: a listing used to carry an inline

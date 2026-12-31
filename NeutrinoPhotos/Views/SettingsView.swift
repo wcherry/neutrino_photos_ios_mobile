@@ -208,9 +208,8 @@ struct SettingsView: View {
         } footer: {
             Text("""
                  Your photos are encrypted on this device before they upload, and the key never \
-                 leaves it, so Neutrino can't read them. Grid thumbnails are stored unencrypted \
-                 with each file so the timeline browses without a key; opening an original needs \
-                 one.
+                 leaves it, so Neutrino can't read them. New thumbnails are encrypted the same way. \
+                 Ones uploaded before that are readable until the web app has replaced them.
 
                  The library's index — size, camera, exposure, dates, titles — is not encrypted, \
                  because the server sorts and searches it. Coordinates are held back from that \

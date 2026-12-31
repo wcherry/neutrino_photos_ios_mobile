@@ -180,13 +180,12 @@ struct EncryptionSettingsView: View {
         case .unlocked:
             return """
                    Photos are encrypted on this device before upload, and the key never leaves it. \
-                   Browsing the timeline works either way — grid previews are stored unencrypted \
-                   with each file — but opening an original needs the key.
+                   Seeing them, thumbnails included, needs the key.
                    """
         case .locked:
             return """
-                   Your account has an encryption key and this device does not hold it. The timeline \
-                   still browses; opening an original or uploading a new photo needs an unlock.
+                   Your account has an encryption key and this device does not hold it. Dates and \
+                   names still show; seeing or uploading photos needs an unlock.
                    """
         case .noVault:
             return """

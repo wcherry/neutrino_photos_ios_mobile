@@ -119,10 +119,11 @@ data key is sealed to the account's Curve25519 public key with `crypto_box_seal`
 anything sent. The private key lives in this device's Keychain
 (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and never reaches Neutrino.
 
-The timeline does not touch any of that. Every Drive file carries a small **plaintext cover
+The timeline does not touch any of that. Every Drive file carries a small **cover
 thumbnail** — generated on the device that uploaded it, because the server only ever sees
-ciphertext — and that is what a grid cell draws. So a library browses fine before a key is imported,
-and a thousand-item timeline costs one request rather than a thousand downloads. Opening an item at
+ciphertext — and that is what a grid cell draws. Thumbnails are
+sealed with the file's own key (`agent_docs/sealed-thumbnails.md` in neutrino); ones uploaded before
+that are plain pictures, and draw without a key. Opening an item at
 full size is the first moment an original is fetched, unsealed, and decrypted.
 
 A file with no stored key ref is served as it stands: that is a picture uploaded before E2EE, and
@@ -233,14 +234,11 @@ decode only declines to hold them.
 
 | | Longest edge | Stored | Drawn by |
 |---|---|---|---|
-| Thumbnail | 512 px | **plaintext**, on the Drive file | the grid |
+| Thumbnail | 512 px | **encrypted**, on the Drive file | the grid |
 | Preview | 2048 px | **encrypted**, as a second Drive file | the viewer |
 | Original | as the camera wrote it | **encrypted**, the Drive file itself | zoom, export, save-back |
 
-Only the thumbnail is in the clear, and only because a grid has to draw before any key is imported
-and from one listing response rather than a thousand downloads. It is small enough to be a contact
-sheet and too small to be the photograph. Everything above it *is* the photograph, and is encrypted
-like one.
+Thumbnails uploaded by older versions are in the clear until the web app has replaced them.
 
 The preview earns its place at the other end. Opening one picture otherwise means fetching a 4 MB
 original to fill a screen that holds about 400 KB of it; the preview costs a tenth of the original
