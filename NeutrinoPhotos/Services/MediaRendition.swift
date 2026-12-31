@@ -12,19 +12,12 @@ import UniformTypeIdentifiers
 ///
 /// | | Longest edge | Generated | Stored | Used by |
 /// |---|---|---|---|---|
-/// | ``thumbnail`` | 512 px | on the uploading device | **plaintext** on the Drive file, and in ``ThumbnailCache`` | the grid |
+/// | ``thumbnail`` | 512 px | on the uploading device | sealed on the Drive file, and plain in ``ThumbnailCache`` | the grid |
 /// | ``preview`` | 2048 px | on the uploading device | **encrypted**, as a second Drive file | the viewer |
 /// | ``original`` | as the camera wrote it | not at all | **encrypted**, the Drive file itself | zoom, export, save-back |
 ///
-/// ## Why the thumbnail is plaintext and the preview is not
-///
-/// A grid cell has to draw before any key is imported — that is what makes a locked library
-/// browsable — and it has to draw a thousand of them from one listing response rather than a
-/// thousand downloads. So the 512 px cover thumbnail rides along with the file's metadata in the
-/// clear, exactly as the web app writes it. It is small enough to be a contact sheet and too small
-/// to be the photograph.
-///
-/// Everything above that is the photograph, and is encrypted like one.
+/// All three are encrypted with the file's key on the server. Thumbnails from before that are plain
+/// pictures there (`agent_docs/sealed-thumbnails.md` in neutrino).
 ///
 /// ## Why the preview is worth uploading
 ///

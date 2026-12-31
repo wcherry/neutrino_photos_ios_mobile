@@ -103,7 +103,7 @@ struct SealedFileKey: Equatable {
 ///
 /// ## The ladder
 ///
-/// Three sizes, described in ``MediaRendition``. The grid draws the plaintext cover thumbnail that
+/// Three sizes, described in ``MediaRendition``. The grid draws the cover thumbnail that
 /// rides along with the file's metadata, so nothing here is involved in scrolling a timeline. The
 /// viewer opens a **preview** — 2048 px, encrypted, stored as a second Drive file — which is about a
 /// tenth of an original's bytes. Only zoom and export reach for the original itself.
@@ -419,7 +419,7 @@ final class MediaContentService: ObservableObject {
     /// make them invisible there. The one thing that *does* take a folder is a preview rendition,
     /// which is filed away from the root for exactly the same reason in reverse.
     ///
-    /// - Parameter thumbnailBase64: the plaintext preview to store alongside the ciphertext. The
+    /// - Parameter thumbnailBase64: the preview, not yet sealed, to store alongside the ciphertext. The
     ///   server cannot make one itself: what it receives is encrypted and the key never leaves the
     ///   device. A photograph uploaded without a preview shows as a blank icon in every grid,
     ///   including this app's.
@@ -445,7 +445,7 @@ final class MediaContentService: ObservableObject {
         form.appendField(name: "folder_id", value: folderID)
         // Written *before* the file part: the server reads the multipart stream in order and stops
         // at the file, so a field that follows the bytes is one it never sees.
-        form.appendField(name: "thumbnail_b64", value: thumbnailBase64)
+        form.appendField(name: "thumbnail_b64", value: try Self.sealed(thumbnailBase64, dek: dek))
         device?.append(to: &form, key: sealedFileKey)
         form.appendFile(name: "file", fileName: fileName, mimeType: mimeType, data: ciphertext)
 
@@ -515,7 +515,7 @@ final class MediaContentService: ObservableObject {
         var form = MultipartFormBody()
         form.appendField(name: "encrypted_metadata", value: encryptedMetadata)
         form.appendField(name: "folder_id", value: folderID)
-        form.appendField(name: "thumbnail_b64", value: thumbnailBase64)
+        form.appendField(name: "thumbnail_b64", value: try Self.sealed(thumbnailBase64, dek: dek))
         device?.append(to: &form, key: sealedFileKey)
         try form.write(to: bodyURL,
                        filePart: .init(name: "file", fileName: fileName, mimeType: mimeType),
@@ -529,6 +529,12 @@ final class MediaContentService: ObservableObject {
         let fileID = try await finishUpload(response: response, sealedFileKey: sealedFileKey)
         logger.debug("streamed upload succeeded: id=\(fileID, privacy: .public) (\(size) bytes, NEB1)")
         return fileID
+    }
+
+    /// The cover as the server gets it: sealed with the file's own key.
+    private static func sealed(_ thumbnailBase64: String?, dek: Bytes) throws -> String? {
+        try thumbnailBase64.flatMap { Data(base64Encoded: $0) }
+            .map { try SealedThumbnail.seal($0, dek: dek).base64EncodedString() }
     }
 
     /// A new place for a request body, where a background upload can still read it if the app goes.

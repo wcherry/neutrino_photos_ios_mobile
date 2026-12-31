@@ -64,9 +64,8 @@ enum KeyVaultError: LocalizedError, Equatable {
 
 /// What this device can currently do with the account's encryption key.
 ///
-/// `locked` is the interesting one. It does **not** mean the app is unusable: the timeline draws
-/// plaintext cover thumbnails stored beside each Drive file, so a locked library still browses. What
-/// it means is that no original can be opened and nothing can be uploaded — see `LibraryView` and
+/// `locked` is the interesting one. It does **not** mean the app is unusable: the timeline still
+/// lists everything, with the thumbnails from before they were sealed. What it means is that no original can be opened and nothing can be uploaded — see `LibraryView` and
 /// `PhotoImportService`, which are the two places that say so on screen.
 enum VaultStatus: Equatable {
     /// Not asked yet — the launch state, before the first `refresh()`.

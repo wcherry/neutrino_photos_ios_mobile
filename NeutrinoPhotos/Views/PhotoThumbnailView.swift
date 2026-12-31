@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One square cell in a grid.
 ///
-/// Draws the plaintext cover thumbnail the Drive file carries — no decryption, and nothing bigger
+/// Draws the cover thumbnail the Drive file carries, opened by ``ThumbnailCache`` — nothing bigger
 /// than a 512 px JPEG per cell. That is what lets a thousand-item timeline scroll.
 ///
 /// An item with no thumbnail is one the uploading client sent none for (every video, today) or one

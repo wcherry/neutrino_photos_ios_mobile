@@ -498,9 +498,8 @@ struct LibraryView: View {
 
     /// The locked state, as the timeline shows it.
     ///
-    /// A banner rather than a wall: the grid below is drawn from plaintext cover thumbnails stored
-    /// beside each Drive file, so the library is genuinely browsable without a key. What is missing
-    /// is originals and uploads, and this says which of the two routes back applies — unlocking a
+    /// A banner rather than a wall: dates and names are there without a key, and so are thumbnails from
+    /// before they were sealed. This says which of the two routes back applies — unlocking a
     /// vault, or importing a key file for an account that has none.
     @ViewBuilder
     private var lockedBanner: some View {

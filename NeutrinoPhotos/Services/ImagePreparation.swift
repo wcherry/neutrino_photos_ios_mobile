@@ -44,7 +44,7 @@ enum ImagePreparation {
         let mimeType: String
         /// The matching extension, so the stored file is named for what it holds.
         let fileExtension: String
-        /// The plaintext preview to send as `thumbnail_b64`; nil for anything no preview could be
+        /// The preview, not yet sealed, to send as `thumbnail_b64`; nil for anything no preview could be
         /// made from, which is every video until this app can decode a frame from one.
         let thumbnailBase64: String?
         /// When the photograph was taken, from its EXIF. Nil when the file carries no such tag.
